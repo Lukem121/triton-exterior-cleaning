@@ -6,21 +6,15 @@ import { Spray } from "./spray";
 import { Stage, ease, frame, light, type StageOptions } from "./stage";
 import { softDot } from "./textures";
 import { buildVan, type Van } from "./van";
+import { PITCH, Worker } from "./worker";
 
 type Options = StageOptions & { onSelect: (id: ServiceId) => void; markers: Map<ServiceId, HTMLElement>; selected: ServiceId | null; washed: ReadonlySet<ServiceId> };
 type Pose = { at: THREE.Vector3; az: number; el: number; w: number; h: number };
 
-const VAN_X = -4.1, VAN_Z = 6.62, VAN_START = VAN_X - 5.5, DRIVE_IN = 1.5, WASH = 2.7, WET = 5;
+const VAN_X = -4.1, VAN_Z = 6.62, VAN_START = VAN_X - 5.5, DRIVE_IN = 1.5, WASH = 3.1, WET = 5;
 
-/** Where the operator would stand (hose end) and hold the lance (tip). High work uses the red reach pole from the photos. */
-const LANCE: Record<ServiceId, { base: [number, number, number]; tip: [number, number, number]; pole: boolean }> = {
-  "pressure-washing": { base: [-0.9, 0.5, 5.45], tip: [-1.15, 0.95, 5.1], pole: false },
-  "gutter-clearance": { base: [1.4, 0.1, 3.6], tip: [1.25, 5.5, 2.1], pole: true },
-  "soft-washing": { base: [-1.7, 0.1, 4.7], tip: [-2.0, 2.7, 4.0], pole: true },
-  "fascia-soffit-gutter": { base: [-0.9, 0.1, 4.4], tip: [-1.1, 4.1, 3.4], pole: true },
-  "patio-repointing": { base: [1.35, 0.5, 4.85], tip: [1.75, 0.95, 4.6], pole: false },
-  "windows-conservatories": { base: [1.6, 0.1, 4.2], tip: [1.75, 2.1, 3.3], pole: true },
-};
+/** Longest a wash waits for him to get there, in seconds. */
+const PATIENCE = 1.05;
 
 export class HouseScene extends Stage {
   private readonly parts = createParts();
@@ -37,7 +31,13 @@ export class HouseScene extends Stage {
   private readonly washing = new Map<ServiceId, number>();
   private readonly drying = new Map<ServiceId, number>();
   private readonly washed = new Set<ServiceId>();
-  private hose?: { mesh: THREE.Mesh<THREE.TubeGeometry>; pole: THREE.Mesh; tip: THREE.Vector3; id: ServiceId; out: number };
+  private worker?: Worker;
+  /** Washes he hasn't started, and the one he's on. The rest of `washing` finishes by itself. */
+  private queue: ServiceId[] = [];
+  private job: ServiceId | null = null;
+  private waited = 0;
+  private stood: ServiceId | null = null;
+  private linger = 0;
   private frames = 0;
 
   constructor(host: HTMLElement, private readonly o: Options) {
@@ -55,10 +55,11 @@ export class HouseScene extends Stage {
   private async build() {
     const sun = light(this, 10.5, 2048, new THREE.Vector3(-0.2, 1.5, 1.2));
     sun.shadow.normalBias = 0.06;
-    const [house, van] = await Promise.all([buildHouse(this.parts), buildVan()]);
-    if (this.isDisposed) return;
+    const [house, van, worker] = await Promise.all([buildHouse(this.parts), buildVan(), Worker.create()]);
+    if (this.isDisposed) return worker.dispose();
     this.built = house;
     this.van = van;
+    this.worker = worker;
     // The van rolls on from the edge of the plot: nothing of it exists beyond that line
     this.renderer.localClippingEnabled = true;
     const edge = [new THREE.Plane(new THREE.Vector3(1, 0, 0), 7.17)];
@@ -75,8 +76,11 @@ export class HouseScene extends Stage {
       new THREE.MeshBasicMaterial({ map: softDot("rgba(3,20,42,.6)", "rgba(3,20,42,0)"), transparent: true, depthWrite: false }),
     );
     shadow.position.set(-0.2, -1.75, 1.3);
-    this.scene.add(shadow, house.group, van.group, this.spray.points);
-    if (this.options.reduced) this.intro = DRIVE_IN + 1;
+    this.scene.add(shadow, house.group, van.group, worker.group, this.spray.points);
+    if (this.options.reduced) {
+      this.intro = DRIVE_IN + 1;
+      this.stand();
+    }
     await this.start();
   }
 
@@ -87,6 +91,9 @@ export class HouseScene extends Stage {
     this.move = this.options.reduced ? 1 : 0;
     this.yaw = 0;
     if (this.from) this.from.az = this.lastAz;
+    if (this.options.reduced) this.stand();
+    else if (id) this.send(id);
+    this.linger = 0;
     this.invalidate();
   }
 
@@ -95,8 +102,9 @@ export class HouseScene extends Stage {
       this.washed.add(id);
       if (this.options.reduced) this.parts[id].uniforms.uWash.value = 1;
       else {
-        this.washing.set(id, 0);
-        this.layHose(id);
+        this.queue.push(id);
+        // Whatever is on screen comes first
+        if (id === this.selected) this.begin(id);
       }
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -104,6 +112,8 @@ export class HouseScene extends Stage {
       this.washed.delete(id);
       this.washing.delete(id);
       this.drying.delete(id);
+      this.queue = this.queue.filter((q) => q !== id);
+      if (this.job === id) this.job = null;
       this.parts[id].uniforms.uWash.value = this.parts[id].uniforms.uWet.value = 0;
       this.renderer.shadowMap.needsUpdate = true;
     }
@@ -113,73 +123,137 @@ export class HouseScene extends Stage {
   private tap(ndc: THREE.Vector2) {
     if (!this.built) return;
     this.ray.setFromCamera(ndc, this.camera);
+    if (this.worker?.out && !this.options.reduced && this.ray.ray.intersectsBox(this.person.setFromCenterAndSize(this.m.copy(this.worker.position).setY(0.95), this.size))) {
+      this.worker.act("wave");
+      this.invalidate();
+      return;
+    }
     const hits = this.ray.intersectObjects(this.built.tappable, false);
     // Forgiving: tapping a planter on the patio still means the patio
     const hit = hits.find((h) => h.object.userData.part && h.distance < hits[0].distance + 2);
     if (hit) this.o.onSelect(hit.object.userData.part);
   }
 
-  // ---------- Hose, from the side of the van to the lance ----------
-  private layHose(id: ServiceId) {
-    this.dropHose();
-    const { base, tip, pole } = LANCE[id], v = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const start = v(-3.2, 0.62, VAN_Z - 0.86), end = v(...base), g = 0.115;
-    const mid = start.clone().lerp(end, 0.5);
-    const curve = new THREE.CatmullRomCurve3([
-      start, v(-3.15, g + 0.12, start.z - 0.22), v(-2.95, g, start.z - 0.42),
-      v(start.x + (end.x - start.x) * 0.3, g, start.z - 0.75), v(mid.x + 0.25, g, mid.z + 0.32), v(start.x + (end.x - start.x) * 0.78, g, end.z + 0.22),
-      ...(pole ? [end] : [v(end.x + 0.1, g, end.z + 0.1), end]),
-    ]);
-    const mesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 110, 0.034, 8), new THREE.MeshStandardMaterial({ color: "#f4d34a", roughness: 0.5 }));
-    const a = v(...base), b = v(...tip), d = b.clone().sub(a);
-    const rod = new THREE.CylinderGeometry(pole ? 0.026 : 0.022, pole ? 0.04 : 0.03, d.length(), 10);
-    const p = new THREE.Mesh(rod, new THREE.MeshStandardMaterial({ color: pole ? "#c9242b" : "#20262b", roughness: 0.4 }));
-    p.position.copy(a).add(b).multiplyScalar(0.5);
-    p.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-    mesh.castShadow = p.castShadow = true;
-    this.scene.add(mesh, p);
-    this.hose = { mesh, pole: p, tip: b, id, out: 0 };
+  private readonly person = new THREE.Box3();
+  private readonly size = new THREE.Vector3(0.55, 1.9, 0.55);
+
+  // ---------- Who does what ----------
+  private send(id: ServiceId | null) {
+    if (this.stood === id || !this.worker?.out) return;
+    this.stood = id;
+    const s = id ? this.parts[id].stand : { at: [PITCH.x, PITCH.z] as const, face: PITCH.face, tool: "lance" as const };
+    this.worker.go(s.at[0], s.at[1], s.face, s.tool, id ? 1.25 : 2.4);
+    this.sweep = null;
   }
 
-  private dropHose() {
-    for (const m of this.hose ? [this.hose.mesh, this.hose.pole] : []) {
-      this.scene.remove(m);
-      m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+  /** Reduced motion: he's simply there. */
+  private stand() {
+    const s = this.selected && this.parts[this.selected].stand;
+    if (s) this.worker?.place(s.at[0], s.at[1], s.face, s.tool);
+    else this.worker?.place(PITCH.x, PITCH.z, PITCH.face, "lance");
+    this.worker?.update(0, this.camera.position, true);
+    this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  private begin(id: ServiceId) {
+    this.queue = this.queue.filter((q) => q !== id);
+    // Leaving a job early: it finishes off by itself, out of shot
+    if (this.job && this.job !== id && !this.washing.has(this.job)) this.washing.set(this.job, 0);
+    this.job = id;
+    this.waited = 0;
+    this.linger = 0;
+    this.send(id);
+  }
+
+  private crew(dt: number, shadows: { needsUpdate: boolean }) {
+    const w = this.worker!;
+    if (this.intro > DRIVE_IN * 0.88) w.emerge();
+    if (w.out && this.selected && this.stood !== this.selected && !this.job) this.send(this.selected);
+    if (!this.job && this.queue.length && w.out) this.begin(this.queue[0]);
+    if (this.job && !this.washing.has(this.job)) {
+      if (this.stood !== this.job) this.send(this.job);
+      this.waited += dt;
+      if ((w.arrived && this.stood === this.job) || this.waited > PATIENCE) this.washing.set(this.job, 0);
     }
-    this.hose = undefined;
+    if (!this.job && !this.queue.length && !this.selected && this.stood) {
+      this.linger += dt;
+      if (this.linger > 1.5) this.send(null);
+    }
+    const state = w.update(dt, this.camera.position);
+    if (state === "moving" ? this.frames % 2 === 0 : this.frames % 5 === 0) shadows.needsUpdate = true;
+    return state === "moving" || !w.out;
   }
 
   private readonly target = new THREE.Vector3();
   private readonly velocity = new THREE.Vector3();
 
-  /** Jet from the lance to the wash line, splashing back off the surface. */
+  private readonly spot = new THREE.Vector3();
+  private sweep: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
+
+  /** Where on the wash line he's working just now: side to side across it as it advances. */
+  private aim(id: ServiceId, line: number, t: number) {
+    const { across, stand, lift } = this.parts[id], me = this.worker!.position, r = this.target;
+    const swing = across ? (across[1] + across[2]) / 2 + (Math.sin(t * Math.PI * 9 - Math.PI / 2) * (across[2] - across[1])) / 2 : 0;
+    let best = this.sweep, score = Infinity;
+    for (const s of this.built!.samples[id]) {
+      const off = Math.abs(s.s - THREE.MathUtils.clamp(line, 0.02, 0.98));
+      if (off > 0.2) continue;
+      // Only what he can see from where he's standing, and reach
+      r.set(me.x, 1.6, me.z).sub(s.p);
+      if (!stand.over && r.dot(s.n) < 0.15) continue;
+      const cost = off * 14 + (across ? Math.abs(s.p.getComponent(across[0]) - swing) : 0) + Math.max(0, r.length() - 5.2) * 3;
+      if (cost < score) { score = cost; best = s; }
+    }
+    if (!best) return;
+    this.sweep = best;
+    this.spot.copy(best.p).addScaledVector(best.n, lift[0]);
+    this.spot.y += lift[1];
+    this.worker!.aim(this.spot, best.n);
+  }
+
+  /** Water from the nozzle to the wash line, splashing back off the surface. */
   private water(id: ServiceId, t: number) {
-    const line = t * 1.3 - 0.15, all = this.built!.samples[id], r = this.spray.rnd;
-    const near = all.filter((s) => Math.abs(s.s - line) < 0.055);
-    if (!near.length) return;
-    const tip = this.hose?.id === id ? this.hose.tip : undefined;
-    for (let i = 0; i < 9; i++) {
+    const line = t * 1.3 - 0.15, r = this.spray.rnd, w = this.worker!, mine = this.job === id;
+    if (mine) this.aim(id, line, t);
+    const near = this.built!.samples[id].filter((s) => Math.abs(s.s - line) < 0.05);
+    const on = mine && w.arrived && this.sweep, hot = this.sweep;
+    // Runs along the whole line
+    for (let i = 0; near.length && i < (on ? 3 : 5); i++) {
       const s = near[Math.floor(r() * near.length)];
-      if (tip && i < 6) {
-        const fly = 0.24;
-        this.target.copy(s.p);
-        this.velocity.copy(this.target).sub(tip).divideScalar(fly);
+      this.velocity.copy(s.n).multiplyScalar(0.7 + r());
+      this.velocity.y += 0.6;
+      this.spray.emit(s.p, this.velocity, 1.4, false, 0.35);
+      if (i === 0) this.spray.emit(s.p, this.velocity.multiplyScalar(0.4), 0.5, true, 0.8);
+    }
+    if (!on || !hot || line < -0.04) return;
+    const jet = this.parts[id].stand.tool === "lance";
+    // The jet lands where the lance really points
+    this.target.copy(hot.p);
+    if (jet) {
+      const d = w.tip.distanceTo(hot.p), fly = d / 21;
+      this.target.copy(w.tip).addScaledVector(w.tipDirection, d);
+      for (let i = 0; i < 14; i++) {
+        this.velocity.copy(w.tipDirection).multiplyScalar(21);
         this.velocity.y += 2.5 * fly;
-        this.spray.emit(tip, this.velocity, 0.7, false, fly);
+        this.m.copy(w.tip).addScaledVector(w.tipDirection, r() * 0.25);
+        this.spray.emit(this.m, this.velocity, 1.5, false, fly);
       }
-      this.velocity.copy(s.n).multiplyScalar(0.9 + r() * 1.4);
-      this.velocity.y += 0.7;
-      this.spray.emit(s.p, this.velocity, 1.7, false, 0.4);
-      if (i % 3 === 0) this.spray.emit(s.p, this.velocity.multiplyScalar(0.45), 0.6, true, 0.85);
+    } else this.target.copy(w.tip);
+    for (let i = 0; i < 9; i++) {
+      this.velocity.copy(hot.n).multiplyScalar(0.7 + r() * 1.3);
+      this.velocity.y += 0.6;
+      this.spray.emit(this.target, this.velocity, jet ? 2.4 : 1.9, false, 0.42);
+      if (i % 4 === 0) this.spray.emit(this.target, this.velocity.multiplyScalar(0.4), 0.8, true, 0.8);
     }
   }
 
   // ---------- Frame ----------
   private lastAz = 0;
+  /** Counts down to the thumbs up. */
+  private cheer = 0;
 
   protected update(dt: number) {
-    if (!this.built || !this.van) return false;
+    if (!this.built || !this.van || !this.worker) return false;
     this.frames++;
     const { reduced } = this.options, shadows = this.renderer.shadowMap;
     let busy = false;
@@ -202,7 +276,7 @@ export class HouseScene extends Stage {
     }
 
     for (const [id, t0] of this.washing) {
-      const t = Math.min(1, t0 + dt / WASH), u = this.parts[id].uniforms;
+      const mine = this.job === id, t = Math.min(1, t0 + (dt / WASH) * (mine ? 1 : 2.2)), u = this.parts[id].uniforms;
       u.uWash.value = t;
       u.uWet.value = 1;
       this.washing.set(id, t);
@@ -210,6 +284,13 @@ export class HouseScene extends Stage {
       if (t >= 1) {
         this.washing.delete(id);
         this.drying.set(id, 1);
+        if (mine) {
+          this.job = null;
+          this.sweep = null;
+          this.worker!.aim(null);
+          this.cheer = this.queue.length ? 0 : 0.55;
+          if (this.cheer) this.worker!.turnTo(this.camera.position);
+        }
       }
       if (this.frames % 5 === 0 || t >= 1) shadows.needsUpdate = true;
       busy = true;
@@ -221,16 +302,13 @@ export class HouseScene extends Stage {
       else this.drying.delete(id);
       busy = true;
     }
-    if (this.hose) {
-      const h = this.hose, on = this.washing.has(h.id);
-      h.out = THREE.MathUtils.clamp(h.out + (on ? dt / 0.35 : -dt / 0.6), 0, 1);
-      h.mesh.geometry.setDrawRange(0, Math.floor(110 * h.out) * 48);
-      h.pole.visible = h.out > 0.8;
-      if (!on && !h.out) {
-        this.dropHose();
-        shadows.needsUpdate = true;
+    if (!reduced) {
+      busy = this.crew(dt, shadows) || busy;
+      if (this.cheer && (this.cheer -= dt) <= 0) {
+        this.cheer = 0;
+        this.worker.act("thumb");
       }
-      busy = true;
+      if (this.cheer) busy = true;
     }
     if (this.spray.points.visible || this.washing.size) busy = this.spray.step(dt) || busy;
 
@@ -254,8 +332,14 @@ export class HouseScene extends Stage {
     this.camera.updateMatrixWorld();
     this.spray.points.material.uniforms.scale.value = (this.height * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
     this.placeMarkers();
-    this.idle = swaying && !busy;
-    return busy || swaying;
+    // He never stands quite still, so there is always a slow frame to draw
+    this.idle = !reduced && !busy;
+    return busy || !reduced;
+  }
+
+  dispose() {
+    this.worker?.dispose();
+    super.dispose();
   }
 
   private readonly m = new THREE.Vector3();

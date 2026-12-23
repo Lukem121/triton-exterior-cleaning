@@ -60,7 +60,7 @@ export function HouseCanvas({ selected, washed, onSelect, className = "" }: Hous
   const poster = `absolute inset-0 bg-contain bg-center bg-no-repeat ${state === "live" ? "invisible" : ""}`;
   return (
     <div ref={host} className={`overflow-hidden [container-type:size] ${/\b(absolute|fixed|sticky)\b/.test(className) ? "" : "relative size-full"} ${className}`}>
-      <div role="img" aria-label="A 3D model of a red brick house with a driveway, patio and conservatory, and Triton’s van parked outside" className="absolute inset-0">
+      <div role="img" aria-label="A 3D model of a red brick house with a driveway, patio and conservatory, and Triton’s van and cleaner outside" className="absolute inset-0">
         <div className={`${poster} ${state === "failed" ? "bg-[url(/house-poster-van.webp)]" : "bg-[url(/house-poster.webp)]"} [@container(max-aspect-ratio:11/10)]:hidden`} />
         <div className={`${poster} ${state === "failed" ? "bg-[url(/house-poster-tall-van.webp)]" : "bg-[url(/house-poster-tall.webp)]"} [@container(min-aspect-ratio:11/10)]:hidden`} />
       </div>
