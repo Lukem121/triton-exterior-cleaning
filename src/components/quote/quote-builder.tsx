@@ -5,6 +5,7 @@ import { Photo } from "@/components/photo";
 import { services, site, type ServiceId } from "@/lib/site";
 import { Finish } from "./finish";
 import { composeMessage, mailHref, newestLine, smsHref, startingDraft, type Draft } from "./message";
+import { notify } from "./notify";
 import { PhonePreview } from "./phone-preview";
 import { PhotoPicker } from "./photo-picker";
 import { loadPhotos, savePhotos, shareFiles, type Shot } from "./photos";
@@ -136,8 +137,9 @@ export function QuoteBuilder() {
   };
 
   const send = (via: "text" | "email") => (e: MouseEvent) => {
-    if (ready(e.currentTarget)) setStatus(via);
-    else e.preventDefault();
+    if (!ready(e.currentTarget)) return e.preventDefault();
+    setStatus(via);
+    void notify(message, `Send by ${via}`, files);
   };
   const copy = async (text: string, done: Status) => {
     try {
@@ -157,6 +159,7 @@ export function QuoteBuilder() {
     try {
       await navigator.share({ files, text: message });
       setStatus("shared");
+      void notify(message, `Send with ${photos}`, files);
     } catch (err) {
       setStatus((err as Error)?.name === "AbortError" ? "share-stopped" : "share-failed");
     }
@@ -256,9 +259,10 @@ export function QuoteBuilder() {
               <a href={mailHref(message, area)} onClick={send("email")} className={`btn min-w-[8.5rem] flex-1 !px-3 whitespace-nowrap ${canShare ? quiet : quietOnPhone}`}>Send by email</a>
             </div>
             <div className="mt-1 flex justify-center gap-x-2">
-              <button type="button" onClick={(e) => { if (ready(e.currentTarget)) void copy(message, "copied"); }} className={textButton}>Copy message</button>
+              <button type="button" onClick={(e) => { if (!ready(e.currentTarget)) return; void copy(message, "copied"); void notify(message, "Copy message", files); }} className={textButton}>Copy message</button>
               {canShare && <button type="button" onClick={() => void copy(site.phone, "number")} className={textButton}>Copy number</button>}
             </div>
+            <p className="mt-1 text-center text-[14px] text-muted">When you send or copy this, a copy{shots.length ? ` with your ${photos}` : ""} also goes to the person who looks after this website.</p>
             {/* On wide screens the finish lands over the phone, where the visitor is already looking. */}
             <div ref={outcome} role="status" className={`scroll-mb-6 ${finished ? "lg:absolute lg:inset-x-0 lg:bottom-full lg:mb-5" : ""}`}>
               {finished ? <Finish key={status} title="Nearly there">{statusText[status]}</Finish>

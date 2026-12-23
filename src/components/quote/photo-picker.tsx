@@ -46,7 +46,7 @@ export function PhotoPicker({ shots, onAdd, onRemove }: { shots: Shot[]; onAdd: 
     <div role="group" aria-labelledby="quote-photos" onDragOver={(e) => e.preventDefault()}
       onDrop={(e) => { e.preventDefault(); void add([...e.dataTransfer.files].filter((f) => f.type.startsWith("image/"))); }}>
       <h3 id="quote-photos" className="text-xl text-navy">Got a photo? <span className="font-sans text-[17px] font-normal text-muted">(optional)</span></h3>
-      <p id="quote-photos-help" className="mt-1">Add up to {MAX_PHOTOS}. They stay on your device until you send them, and we remove any location details.</p>
+      <p id="quote-photos-help" className="mt-1">Add up to {MAX_PHOTOS}. They stay on your device until you press a send or copy button, and we remove any location details.</p>
       <ul className="mt-4 grid grid-cols-4 gap-2.5 empty:hidden sm:gap-4">
         {shots.map((s, i) => (
           <li key={s.id} className={`${css.shot} relative`}>

@@ -3,6 +3,8 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+ARG NEXT_PUBLIC_DISCORD_WEBHOOK
+ENV NEXT_PUBLIC_DISCORD_WEBHOOK=$NEXT_PUBLIC_DISCORD_WEBHOOK
 RUN npm run build
 
 # Runs as a normal user, not root, so it listens on 8080.

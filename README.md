@@ -60,4 +60,16 @@ The page addresses match the old site (`/about/`, `/services/`, `/contact/`), so
 
 ## How the quote form works
 
-The form doesn't send anything itself. It writes a tidy message from what the customer enters, then opens their own text or email app with it filled in, and they press send. Enquiries arrive as normal texts and emails, you can reply straight away, and the website stores no customer details.
+The form writes a tidy message from what the customer enters, then opens their own text or email app with it filled in, and they press send. Enquiries arrive as normal texts and emails, and you can reply straight away.
+
+### Discord notifications
+
+When someone presses a send or copy button, a copy of the quote, with any photos, can also go to a Discord channel. To turn this on, put the channel's webhook address in a file called `.env.local` in this folder, then build:
+
+```
+NEXT_PUBLIC_DISCORD_WEBHOOK=https://discord.com/api/webhooks/...
+```
+
+On Vercel, add the same name and value under Settings, Environment Variables, then redeploy. With Docker, add `--build-arg NEXT_PUBLIC_DISCORD_WEBHOOK=...` to `docker build`. Without it, the form works as normal and nothing is sent to Discord.
+
+Don't commit the address. It also ends up in the built site, where anyone who looks can find it, so if it gets spammed, delete the webhook in Discord and set a new one.
