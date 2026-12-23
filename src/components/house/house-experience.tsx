@@ -4,14 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
 import { copy, quoteHref, reviews, services, site, type ServiceId } from "@/lib/site";
 import { HouseCanvas } from "./house-canvas";
+import { useLook, useSeason } from "./look";
+import { LookPanel } from "./look-panel";
 
 const WASH_DELAY = 600;
+
+/** The sky behind the house. White text stays readable on all of it. */
+const SKY = {
+  evening: "bg-[linear-gradient(#27477f,#5d477f_45%,#8c4668_75%,#a24a4d)]",
+  night: "bg-[radial-gradient(1.4px_1.4px_at_12%_9%,#fff,transparent),radial-gradient(1px_1px_at_27%_22%,#fff,transparent),radial-gradient(1.3px_1.3px_at_46%_7%,#fff,transparent),radial-gradient(1px_1px_at_58%_16%,#fff,transparent),radial-gradient(1.6px_1.6px_at_71%_6%,#fff,transparent),radial-gradient(1px_1px_at_83%_19%,#fff,transparent),radial-gradient(1.4px_1.4px_at_94%_10%,#fff,transparent),radial-gradient(1px_1px_at_52%_31%,#fff,transparent),radial-gradient(1.2px_1.2px_at_96%_38%,#fff,transparent),linear-gradient(#06142b,#0c2a52_60%,#143a68)]",
+} as const;
 
 /** Hero with the 3D house: pick a part, watch it get washed, add it to a quote. */
 export function HouseExperience({ title, line }: { title: string; line: string }) {
   const [selected, setSelected] = useState<ServiceId | null>(null);
   const [washed, setWashed] = useState<ReadonlySet<ServiceId>>(new Set());
   const [jobs, setJobs] = useState<ReadonlySet<ServiceId>>(new Set());
+  const [live, setLive] = useState(false);
+  const look = useLook(), season = useSeason();
   const scene = useRef<HTMLDivElement>(null);
   const chips = useRef<HTMLUListElement>(null);
   const touched = useRef(false);
@@ -61,18 +71,23 @@ export function HouseExperience({ title, line }: { title: string; line: string }
 
   return (
     <div className="relative mx-auto grid max-w-[1560px] [--gutter:max(20px,4vw)] min-[1240px]:[--gutter:max(4vw,calc((100vw-1240px)/2+4vw-max(0px,(100vw-1560px)/2)))] grid-cols-[minmax(0,1fr)] lg:min-h-[min(820px,calc(100svh-72px))] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:grid-rows-[auto_1fr]">
-      <div className="px-(--gutter) pt-7 lg:pt-9 lg:pr-0">
+      {/* Carries on under the wave below */}
+      {(["evening", "night"] as const).map((t) => (
+        <div key={t} aria-hidden="true" className={`pointer-events-none absolute top-0 -bottom-[clamp(36px,7vw,110px)] left-1/2 w-screen -translate-x-1/2 transition-opacity duration-1000 ${SKY[t]} ${look.time === t ? "" : "opacity-0"}`} />
+      ))}
+      <div className="relative px-(--gutter) pt-7 lg:pt-9 lg:pr-0">
         <h1 className="max-w-[17ch] lg:text-[clamp(2.2rem,1rem+2.3vw,3.1rem)]">{title}</h1>
         <p className="mt-3 max-w-[52ch] text-[16px] sm:mt-4 sm:text-[18px]">{line}</p>
       </div>
 
       <div ref={scene} className="relative mt-1 h-[min(91vw,390px)] sm:h-[520px] lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:mt-0 lg:h-auto">
-        <HouseCanvas selected={selected} washed={washed} onSelect={select} 
+        <HouseCanvas selected={selected} washed={washed} onSelect={select} look={look} snow={season && look.snow} onLive={setLive}
           // Close up, the scene fills its box: fade the edges into the blue instead of cutting them off
           className={`absolute inset-0 ${selected ? "[mask-image:linear-gradient(transparent,#000_32px,#000_calc(100%-32px),transparent)] lg:[mask-image:linear-gradient(to_right,transparent_12px,#000_110px)]" : ""}`} />
+        {live && <LookPanel />}
       </div>
 
-      <div className="min-w-0 pb-10 lg:pb-14 lg:pl-(--gutter)">
+      <div className="relative min-w-0 pb-10 lg:pb-14 lg:pl-(--gutter)">
         <p id="house-hint" className="font-display px-(--gutter) pt-2 font-semibold lg:px-0 lg:pt-4">Tap the part that needs cleaning</p>
         <ul ref={chips} aria-labelledby="house-hint"
           className="relative flex snap-x scroll-px-(--gutter) gap-2.5 overflow-x-auto px-(--gutter) py-3 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible lg:px-0">

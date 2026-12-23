@@ -1,32 +1,46 @@
 import * as THREE from "three";
 import type { ServiceId } from "@/lib/site";
 import { Bins, gutterGeometry, wallFrame, wallGeometry } from "./geometry";
-import { debris, grimy } from "./materials";
-import type { Part } from "./parts";
+import { createParts } from "./parts";
 import * as T from "./textures";
 
 type V3 = [number, number, number];
 type Rect = [number, number, number, number]; // x0, z0, x1, z1
 
+export type Sample = { p: THREE.Vector3; n: THREE.Vector3; s: number };
+type Scatter = { geometry: THREE.BufferGeometry; material: "leaf" | ServiceId; matrix: THREE.InstancedBufferAttribute; color: THREE.InstancedBufferAttribute; shadow: boolean; gutter?: boolean };
+
+export const EAVES = 4.7;
+export const DRIVE: Rect[] = [[-4.4, 1.95, 0.5, 5], [-1.05, 1.06, 0.5, 1.95]];
+export const PATIO: Rect[] = [[2.2, 0.25, 6.45, 4.75], [5.2, -3.75, 6.45, 0.25]];
+export const HOLES = {
+  front: [[-0.85, 0.12, 0.05, 2.25], [0.55, 0.95, 1.65, 2.15], [-0.8, 3.0, 0, 4.1], [0.65, 3.0, 1.55, 4.1]],
+  wing: [[-3.55, 0.85, -1.75, 2.15], [-3.3, 3.0, -2.0, 4.2]],
+  right: [[1.05, 3.45, 2.15, 4.5]], // local x = -z
+} as Record<"front" | "wing" | "right", [number, number, number, number][]>;
+export const FRAMES = { front: wallFrame(0, 0, 0.6, 0), wing: wallFrame(0, 0, 1.9, 0), right: wallFrame(2, 0, 0, Math.PI / 2), left: wallFrame(-4.2, 0, 0, -Math.PI / 2), turn: wallFrame(-1.1, 0, 0, Math.PI / 2) };
+/** The lamps: the one in the street, by the front door, over the patio. */
+export const LAMPS: V3[] = [[-5.62, 4.02, 5.26], [0.36, 1.98, 0.78], [2.17, 2.36, 0.28]];
+
+let made: ReturnType<typeof make> | undefined;
+/** Shapes and textures are worked out once a visit and shared by every scene that shows the house. */
+export const houseModel = () => (made ??= make().catch((e) => { made = undefined; throw e; }));
+
 /** The plot and everything built on it. Metres; the front door faces +z. */
-export async function buildHouse(parts: Record<ServiceId, Part>) {
-  const group = new THREE.Group(), b = new Bins(), rnd = T.random(11);
+async function make() {
+  const b = new Bins(), rnd = T.random(11), parts = createParts();
   const photo = await T.loadImage("/img/patio-repointing-480.webp");
   const pick = <X,>(a: X[]) => a[Math.floor(rnd() * a.length)];
   const col = (hex: string, vary: number) => new THREE.Color(hex).offsetHSL((rnd() - 0.5) * vary * 0.12, (rnd() - 0.5) * vary * 0.4, (rnd() - 0.5) * vary);
 
   // ---------- Walls ----------
-  const EAVES = 4.7;
-  const front = wallFrame(0, 0, 0.6, 0), wing = wallFrame(0, 0, 1.9, 0), right = wallFrame(2, 0, 0, Math.PI / 2), left = wallFrame(-4.2, 0, 0, -Math.PI / 2);
-  const holesFront: [number, number, number, number][] = [[-0.85, 0.12, 0.05, 2.25], [0.55, 0.95, 1.65, 2.15], [-0.8, 3.0, 0, 4.1], [0.65, 3.0, 1.55, 4.1]];
-  const holesWing: [number, number, number, number][] = [[-3.55, 0.85, -1.75, 2.15], [-3.3, 3.0, -2.0, 4.2]];
-  const holesRight: [number, number, number, number][] = [[1.05, 3.45, 2.15, 4.5]]; // local x = -z
-  b.add("brick", wallGeometry([[-1.1, 0], [2, 0], [2, EAVES], [-1.1, EAVES]], holesFront, 0.24), { matrix: front });
-  b.add("brick", wallGeometry([[-0.6, 0], [4, 0], [4, EAVES], [1.7, EAVES + 1.95], [-0.6, EAVES]], holesRight, 0.24), { matrix: right });
-  b.add("brick", wallGeometry([[-4, 0], [0.6, 0], [0.6, EAVES], [-1.7, EAVES + 1.95], [-4, EAVES]], [], 0.24), { matrix: left });
-  b.box("brick", [-4.2, 0, -4], [2, EAVES, -3.76]);
+  const { front, wing, right, left } = FRAMES, { front: holesFront, wing: holesWing, right: holesRight } = HOLES;
+  b.add("wall", wallGeometry([[-1.1, 0], [2, 0], [2, EAVES], [-1.1, EAVES]], holesFront, 0.24), { matrix: front });
+  b.add("wall", wallGeometry([[-0.6, 0], [4, 0], [4, EAVES], [1.7, EAVES + 1.95], [-0.6, EAVES]], holesRight, 0.24), { matrix: right });
+  b.add("wall", wallGeometry([[-4, 0], [0.6, 0], [0.6, EAVES], [-1.7, EAVES + 1.95], [-4, EAVES]], [], 0.24), { matrix: left });
+  b.box("wall", [-4.2, 0, -4], [2, EAVES, -3.76]);
   b.add("render", wallGeometry([[-4.2, 0.36], [-1.1, 0.36], [-1.1, EAVES], [-2.65, EAVES + 1.5], [-4.2, EAVES]], holesWing, 0.24), { matrix: wing });
-  b.add("render", wallGeometry([[-1.9, 0.36], [-0.6, 0.36], [-0.6, EAVES], [-1.9, EAVES]], [], 0.24), { matrix: wallFrame(-1.1, 0, 0, Math.PI / 2) });
+  b.add("render", wallGeometry([[-1.9, 0.36], [-0.6, 0.36], [-0.6, EAVES], [-1.9, EAVES]], [], 0.24), { matrix: FRAMES.turn });
   b.add("render", wallGeometry([[0.6, 0.36], [1.9, 0.36], [1.9, EAVES], [0.6, EAVES]], [], 0.24), { matrix: left });
   // Brick plinth, stone string course
   b.box("brick", [-4.23, 0, 0.6], [-1.07, 0.36, 1.93]);
@@ -37,7 +51,7 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   b.box("dark", [-3.9, 0.1, 0.3], [-1.4, 4.6, 1.6], { color: "#1a2026" });
 
   // ---------- Windows ----------
-  const window_ = (m: THREE.Matrix4, [x0, y0, x1, y1]: [number, number, number, number], lights: number, stone = true) => {
+  const window_ = (m: THREE.Matrix4, [x0, y0, x1, y1]: [number, number, number, number], lights: number, stone = true, lit = 1) => {
     const f = 0.075, zb = -0.17, zf = -0.08;
     const bar = (a: V3, c: V3) => b.box("frame", a, c, { matrix: m });
     bar([x0, y0, zb], [x1, y0 + f, zf]); bar([x0, y1 - f, zb], [x1, y1, zf]);
@@ -51,24 +65,24 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
       if (i !== 1) for (const [p, q] of [[a + 0.02, a + 0.06], [c - 0.06, c - 0.02]]) bar([p, y0 + f, zf], [q, y1 - f, zf + 0.018]);
     }
     const g = new THREE.PlaneGeometry(x1 - x0 - f, y1 - y0 - f).translate((x0 + x1) / 2, (y0 + y1) / 2, -0.125);
-    b.add("glass", g, { matrix: m, keepUv: true });
+    b.add("glass", g, { matrix: m, keepUv: true, color: new THREE.Color().setScalar(lit) });
     if (stone) {
       b.box("stone", [x0 - 0.12, y0 - 0.12, -0.1], [x1 + 0.12, y0, 0.075], { matrix: m, color: "#d8cab0" });
       b.box("stone", [x0 - 0.1, y1, -0.1], [x1 + 0.1, y1 + 0.2, 0.03], { matrix: m, color: "#dccfb7" });
     } else b.box("frame", [x0 - 0.06, y0 - 0.07, -0.1], [x1 + 0.06, y0, 0.07], { matrix: m });
   };
-  holesFront.slice(1).forEach((h, i) => window_(front, h, 2, i === 0 || i > 0));
+  // The last number is how brightly the room behind is lit after dark
+  holesFront.slice(1).forEach((h, i) => window_(front, h, 2, true, [1, 0.86, 0.97][i]));
   window_(wing, holesWing[0], 3, false);
-  window_(wing, holesWing[1], 2, false);
-  window_(right, holesRight[0], 2);
+  window_(wing, holesWing[1], 2, false, 0.92);
+  window_(right, holesRight[0], 2, true, 0.95);
 
   // Front door, step and canopy
-  const door = "#143f6b";
   b.box("frame", [-0.85, 0.12, 0.42], [-0.78, 2.25, 0.54]); b.box("frame", [-0.02, 0.12, 0.42], [0.05, 2.25, 0.54]); b.box("frame", [-0.85, 2.17, 0.42], [0.05, 2.25, 0.54]);
-  b.box("gloss", [-0.78, 0.12, 0.43], [-0.02, 2.17, 0.5], { color: door });
+  b.box("door", [-0.78, 0.12, 0.43], [-0.02, 2.17, 0.5]);
   for (const [x0, x1] of [[-0.69, -0.44], [-0.36, -0.11]]) {
-    b.box("gloss", [x0, 0.3, 0.5], [x1, 0.95, 0.515], { color: "#1a4c80" });
-    b.box("gloss", [x0, 1.2, 0.5], [x1, 1.95, 0.512], { color: "#a9c4d4" });
+    b.box("door", [x0, 0.3, 0.5], [x1, 0.95, 0.515], { color: new THREE.Color(1.5, 1.5, 1.5) });
+    b.box("lamp", [x0, 1.2, 0.5], [x1, 1.95, 0.512], { color: "#a9c4d4" });
   }
   b.box("metal", [-0.52, 1.05, 0.5], [-0.28, 1.11, 0.525], { color: "#d6dade" });
   b.box("stone", [-1.02, 0, 0.6], [0.22, 0.12, 1.05], { color: "#cfc4ae" });
@@ -224,7 +238,7 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   b.add("base", plate(-0.02, -0.76, 0.16, 0.05), { color: "#ffffff" });
 
   // Herringbone drive, block by block, clipped to its edges
-  const drive: Rect[] = [[-4.4, 1.95, 0.5, 5], [-1.05, 1.06, 0.5, 1.95]], reds = ["#9c4a37", "#a8543d", "#8a3f33", "#7a3a34", "#b0634a", "#94483a", "#6d3733"];
+  const drive = DRIVE, reds = ["#9c4a37", "#a8543d", "#8a3f33", "#7a3a34", "#b0634a", "#94483a", "#6d3733"];
   for (const r of drive) b.box("bed", [r[0], 0.005, r[1]], [r[2], 0.035, r[3]], { color: "#b7a283" });
   const K = 0.2, gap = 0.011;
   const inner: Rect[] = [[-4.2, 1.95, 0.3, 4.8], [-0.85, 1.06, 0.3, 1.95]];
@@ -250,7 +264,7 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   border(-4.4, 1.95, -4.2, 5); border(0.3, 1.06, 0.5, 5); border(-4.2, 4.8, 0.3, 5); border(-1.05, 1.06, -0.85, 1.95); 
 
   // Patio: mixed stone sizes, laid to fill every cell
-  const cell = 0.5, patio: Rect[] = [[2.2, 0.25, 6.45, 4.75], [5.2, -3.75, 6.45, 0.25]], stones = ["#8f979c", "#7f878d", "#9b9c98", "#a59c8c", "#868079", "#77828b", "#a89a80", "#959da3"];
+  const cell = 0.5, patio = PATIO, stones = ["#8f979c", "#7f878d", "#9b9c98", "#a59c8c", "#868079", "#77828b", "#a89a80", "#959da3"];
   for (const r of patio) b.box("sand", [r[0], 0.005, r[1]], [r[2], 0.062, r[3]]);
   for (const r of patio) {
     const nx = Math.round((r[2] - r[0]) / cell), nz = Math.round((r[3] - r[1]) / cell), cw = (r[2] - r[0]) / nx, ch = (r[3] - r[1]) / nz, used = new Set<number>();
@@ -283,6 +297,18 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
     for (let y = 0.12; y < 1.7; y += 0.165) b.beam("fence", [p[0], y + 0.07, p[2]], [q[0], y + 0.07, q[2]], 0.035, 0.14, { color: col("#444a50", 0.03) });
   };
   fence([2.1, 0, -4.62], [6.45, 0, -4.62]); fence([-6.85, 0, -4.62], [-4.3, 0, -4.62]);
+  // Street lamp behind the van, lanterns by the door and over the patio
+  const [sx, sy, sz] = LAMPS[0], iron = "#2b3238";
+  b.add("fence", new THREE.CylinderGeometry(0.035, 0.055, sy + 0.1, 12).translate(sx, (sy + 0.1) / 2, sz), { color: iron });
+  b.add("fence", new THREE.CylinderGeometry(0.075, 0.095, 0.75, 12).translate(sx, 0.42, sz), { color: iron });
+  b.add("fence", new THREE.CylinderGeometry(0.03, 0.2, 0.16, 6).translate(sx, sy + 0.33, sz), { color: iron }); b.add("fence", new THREE.SphereGeometry(0.035, 10, 8).translate(sx, sy + 0.43, sz), { color: iron });
+  b.add("fence", new THREE.CylinderGeometry(0.12, 0.05, 0.08, 6).translate(sx, sy - 0.08, sz), { color: iron });
+  b.add("lamp", new THREE.CylinderGeometry(0.165, 0.105, 0.3, 6).translate(sx, sy + 0.11, sz), { color: "#dfe9ee" });
+  for (const [x, y, z] of LAMPS.slice(1)) {
+    b.box("fence", x > 1 ? [x - 0.17, y - 0.06, z - 0.04] : [x - 0.04, y - 0.06, z - 0.18], x > 1 ? [x, y + 0.02, z + 0.04] : [x + 0.04, y + 0.02, z], { color: iron });
+    b.box("lamp", [x - 0.05, y - 0.1, z - 0.05], [x + 0.05, y + 0.08, z + 0.05], { color: "#dfe9ee" });
+    b.add("fence", new THREE.ConeGeometry(0.1, 0.09, 4).rotateY(Math.PI / 4).translate(x, y + 0.125, z), { color: iron }); b.box("fence", [x - 0.06, y - 0.125, z - 0.06], [x + 0.06, y - 0.1, z + 0.06], { color: iron });
+  }
   // Bins, planter by the door
   b.add("clay", new THREE.CylinderGeometry(0.2, 0.15, 0.4, 18).translate(0.42, 0.27, 0.92), { color: "#4a5258" });
   b.box("wood", [5.55, 0.08, 4.0], [6.35, 0.5, 4.6], { color: "#8a6748" }); b.box("wood", [2.3, 0.08, 4.25], [3.5, 0.45, 4.65], { color: "#8a6748" });
@@ -295,90 +321,40 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
     for (const x of [-0.18, 0.18]) for (const z of [-0.18, 0.18]) b.box("metal", [x - 0.015, 0.08, z - 0.015], [x + 0.015, z > 0 ? 1.05 : 0.5, z + 0.015], { matrix: m, color: "#30363b" });
   }
 
-  // ---------- Materials ----------
-  const noise = T.noiseTexture(), grain = T.grainTexture(0.1, 3), brick = T.brickTextures();
-  const std = (p: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, ...p });
-  const tiled = (t: THREE.Texture, metres: number) => { t.repeat.set(1 / metres, 1 / metres); return t; };
-  const lawn = tiled(T.lawnTexture(), 2.6);
-  brick.map.repeat.set(1 / 2.4, 1 / 2.4); brick.bump.repeat.copy(brick.map.repeat);
-  const P = parts;
-  const ground = (id: ServiceId, amount: number, m: THREE.MeshStandardMaterial, moss?: string, dirt?: string) => grimy(m, { part: P[id], noise, kind: "ground", amount, moss, dirt });
-  const wall = (id: ServiceId, amount: number, m: THREE.MeshStandardMaterial, moss?: string, dirt?: string) => grimy(m, { part: P[id], noise, kind: "wall", amount, moss, dirt });
-  const stone = tiled(T.stoneTexture(photo), 1.3);
-  const materials: Record<string, THREE.Material> = {
-    brick: std({ map: brick.map, bumpMap: brick.bump, bumpScale: 1.6 }),
-    roof: std({ map: T.roofTexture(), roughness: 0.75 }),
-    render: wall("soft-washing", 0.8, std({ map: tiled(grain.clone(), 1.1), color: "#fbf8f1", roughness: 0.92 }), "#5f7038", "#55503f"),
-    fascia: wall("fascia-soffit-gutter", 0.8, std({ color: "#ffffff", roughness: 0.35, side: THREE.DoubleSide }), "#5b6637", "#4d463a"),
-    frame: wall("windows-conservatories", 0.62, std({ color: "#ffffff", roughness: 0.35 }), "#66703f", "#59513f"),
-    glass: wall("windows-conservatories", 0.72, std({ map: T.paneTexture(), roughness: 0.05, metalness: 0.15, envMapIntensity: 1.5 }), "#7a7a5c", "#75695a"),
-    clear: wall("windows-conservatories", 0.6, std({ color: "#cfe6f0", roughness: 0.04, transparent: true, opacity: 0.24, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.8 }), "#78805a", "#7b705f"),
-    poly: wall("windows-conservatories", 0.85, std({ map: T.ribTexture(), color: "#e9f3f8", roughness: 0.22, transparent: true, opacity: 0.8, side: THREE.DoubleSide, depthWrite: false, envMapIntensity: 1.2 }), "#56662f", "#4f4938"),
-    block: ground("pressure-washing", 0.92, std({ map: tiled(grain.clone(), 0.7), roughness: 0.85 }), "#46591f", "#342d23"),
-    bed: ground("pressure-washing", 1.4, std({ roughness: 1 }), "#3d551a", "#2b2419"),
-    slab: ground("patio-repointing", 0.72, std({ map: stone, bumpMap: stone, bumpScale: 1.2, roughness: 0.75 }), "#4c5a2c", "#3a342a"),
-    sand: ground("patio-repointing", 1.5, std({ color: "#dccba2", map: tiled(grain.clone(), 0.5), roughness: 1 }), "#3b4c1c", "#241d15"),
-    stone: std({ map: tiled(grain.clone(), 0.8) }),
-    lawn: std({ map: lawn, roughness: 1 }),
-    earth: std({ map: T.earthTexture(), roughness: 1 }),
-    base: std({ roughness: 0.5 }),
-    dark: std({ roughness: 0.9 }),
-    gloss: std({ roughness: 0.2 }),
-    metal: std({ roughness: 0.35, metalness: 0.5 }),
-    clay: std({ roughness: 0.8 }),
-    wood: std({ map: tiled(grain.clone(), 0.5) }),
-    fence: std({ roughness: 0.8 }),
-    paving: std({ map: tiled(grain.clone(), 0.9) }),
-    road: std({ map: tiled(T.grainTexture(0.35, 9), 0.9), roughness: 0.95 }),
-  };
-  grain.dispose();
-  const partOf: Record<string, ServiceId> = { render: "soft-washing", fascia: "fascia-soffit-gutter", frame: "windows-conservatories", glass: "windows-conservatories", clear: "windows-conservatories", poly: "windows-conservatories", block: "pressure-washing", bed: "pressure-washing", slab: "patio-repointing", sand: "patio-repointing" };
-  const samples = {} as Record<ServiceId, { p: THREE.Vector3; n: THREE.Vector3; s: number }[]>;
-  const tappable: THREE.Object3D[] = [];
-  for (const [key, g] of b.merge()) {
-    const m = new THREE.Mesh(g, materials[key]);
-    m.castShadow = !["clear", "poly", "lawn", "road", "bed", "sand"].includes(key);
-    m.receiveShadow = true;
-    if (key === "clear") m.renderOrder = 1;
-    if (key === "poly") m.renderOrder = 2;
-    const id = partOf[key];
-    if (id) m.userData.part = id;
-    tappable.push(m);
-    group.add(m);
-    // Points on the surface, for the spray to land on
-    if (id && !["bed", "sand", "frame"].includes(key)) {
-      const pa = g.attributes.position, na = g.attributes.normal, list = (samples[id] ??= []), u = P[id].uniforms;
-      for (let i = 0; i < 700; i++) {
-        const t = Math.floor(rnd() * (pa.count / 3)) * 3, r1 = Math.sqrt(rnd()), r2 = rnd(), p = new THREE.Vector3(), v = new THREE.Vector3();
-        [1 - r1, r1 * (1 - r2), r1 * r2].forEach((w, k) => p.addScaledVector(v.fromBufferAttribute(pa, t + k), w));
-        const n = new THREE.Vector3().fromBufferAttribute(na, t);
-        if (n.z < -0.3 || n.x < -0.5 || n.y < -0.5) continue;
-        list.push({ p, n, s: p.clone().sub(u.uFrom.value).dot(u.uDir.value) });
-      }
+  const samples = {} as Record<ServiceId, Sample[]>, geometry = b.merge();
+  // Points on the surfaces, for the spray to land on
+  const scan = (g: THREE.BufferGeometry, id: ServiceId, n = 700) => {
+    const out: Sample[] = [], pa = g.attributes.position, na = g.attributes.normal, u = parts[id].uniforms;
+    for (let i = 0; i < n; i++) {
+      const t = Math.floor(rnd() * (pa.count / 3)) * 3, r1 = Math.sqrt(rnd()), r2 = rnd(), p = new THREE.Vector3(), v = new THREE.Vector3();
+      [1 - r1, r1 * (1 - r2), r1 * r2].forEach((w, k) => p.addScaledVector(v.fromBufferAttribute(pa, t + k), w));
+      const n = new THREE.Vector3().fromBufferAttribute(na, t);
+      if (n.z < -0.3 || n.x < -0.5 || n.y < -0.5) continue;
+      out.push({ p, n, s: p.clone().sub(u.uFrom.value).dot(u.uDir.value) });
     }
-  }
+    return out;
+  };
+  for (const [key, id] of [["render", "soft-washing"], ["fascia", "fascia-soffit-gutter"], ["glass", "windows-conservatories"], ["clear", "windows-conservatories"], ["poly", "windows-conservatories"], ["block", "pressure-washing"], ["slab", "patio-repointing"]] as const) (samples[id] ??= []).push(...scan(geometry.get(key)!, id));
 
   // ---------- Planting: thousands of little leaves, like model scenery ----------
   const dummy = new THREE.Object3D();
-  const scatter = (geometry: THREE.BufferGeometry, material: THREE.Material, n: number, place: (i: number, o: THREE.Object3D) => string | THREE.Color, shadow = false) => {
-    const m = new THREE.InstancedMesh(geometry, material, n), c = new THREE.Color();
+  const scatters: Scatter[] = [];
+  const scatter = (geometry: THREE.BufferGeometry, material: Scatter["material"], n: number, place: (i: number, o: THREE.Object3D) => string | THREE.Color, shadow = false) => {
+    const matrix = new THREE.InstancedBufferAttribute(new Float32Array(n * 16), 16), color = new THREE.InstancedBufferAttribute(new Float32Array(n * 3), 3), c = new THREE.Color();
     for (let i = 0; i < n; i++) {
       dummy.position.set(0, 0, 0); dummy.rotation.set(0, 0, 0); dummy.scale.setScalar(1);
       c.set(place(i, dummy));
       dummy.updateMatrix();
-      m.setMatrixAt(i, dummy.matrix);
-      m.setColorAt(i, c);
+      dummy.matrix.toArray(matrix.array, i * 16);
+      c.toArray(color.array, i * 3);
     }
-    m.castShadow = shadow;
-    m.receiveShadow = true;
-    m.frustumCulled = false;
-    group.add(m);
-    return m;
+    const out: Scatter = { geometry, material, matrix, color, shadow };
+    scatters.push(out);
+    return out;
   };
   const leaf = new THREE.BufferGeometry();
   leaf.setAttribute("position", new THREE.Float32BufferAttribute([0, 0, 0, 0.5, 0.42, 0.12, 0, 1, 0, 0, 0, 0, 0, 1, 0, -0.5, 0.42, 0.12], 3));
   leaf.computeVertexNormals();
-  const leafMat = new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide });
   const greens = ["#3f6b2a", "#4c7a30", "#5a8838", "#6b9843", "#355c26"];
   // Solid cores first, so leaves have something to sit on
   const bushes: { c: V3; r: V3; n: number; col?: string[]; box?: boolean }[] = [
@@ -398,10 +374,10 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
     core.add("c", g.translate(...k.c), { color: "#2f5220" });
   }
   core.add("c", new THREE.CylinderGeometry(0.09, 0.15, 2.4, 10).translate(-5.7, 1.2, -3.3), { color: "#5b4433" });
-  for (const g of core.merge().values()) { const m = new THREE.Mesh(g, materials.dark); m.castShadow = m.receiveShadow = true; group.add(m); }
+  geometry.set("core", core.merge().get("c")!);
   const queue = bushes.flatMap((k) => Array.from({ length: k.n }, () => k));
   const v = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
-  scatter(leaf, leafMat, queue.length, (i, d) => {
+  scatter(leaf, "leaf", queue.length, (i, d) => {
     const k = queue[i];
     v.set(rnd() * 2 - 1, rnd() * 2 - 1, rnd() * 2 - 1);
     if (k.box) { const a = pick([0, 0, 1, 1, 2]); v.setComponent(a, Math.sign(v.getComponent(a)) || 1); if (v.y < -0.9) v.y = 1; } else { v.normalize(); if (v.y < -0.55) v.y *= -1; }
@@ -416,7 +392,7 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   const blade = new THREE.BufferGeometry();
   blade.setAttribute("position", new THREE.Float32BufferAttribute([-0.1, 0, 0, 0.1, 0, 0, 0.05, 1, 0.15], 3));
   blade.setAttribute("normal", new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 0], 3));
-  scatter(blade, leafMat, 4200, (i, d) => {
+  scatter(blade, "leaf", 4200, (i, d) => {
     const r = lawns[i % 10 < 7 ? 0 : 1];
     d.position.set(r[0] + rnd() * (r[2] - r[0]), 0, r[1] + rnd() * (r[3] - r[1]));
     d.rotation.set((rnd() - 0.5) * 0.7, rnd() * 6, (rnd() - 0.5) * 0.7);
@@ -429,9 +405,8 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   for (let i = 0; i < lp.count; i++) { const k = 0.8 + 0.35 * Math.abs(Math.sin(lp.getX(i) * 5 + lp.getY(i) * 7 + lp.getZ(i) * 3)); lp.setXYZ(i, lp.getX(i) * k, lp.getY(i) * k * 0.7, lp.getZ(i) * k); }
   lump.computeVertexNormals();
   const seat = new THREE.Object3D();
-  const mossy = (id: ServiceId) => debris(new THREE.MeshStandardMaterial({ roughness: 1, side: THREE.DoubleSide }), P[id], noise);
   const mosses = ["#6f8a2c", "#5b7526", "#82993a", "#4a5f22", "#5d4a30"];
-  const G: ServiceId = "gutter-clearance", gm = mossy(G);
+  const G: ServiceId = "gutter-clearance";
   // Two gutters: along the main eaves and down the side of the gable
   const inGutter = (d: THREE.Object3D, spread: number, lift: number) => {
     if (rnd() < 0.78) d.position.set(wx + 0.1 + rnd() * (2.2 - wx), gy - 0.05 + lift, gz + (rnd() - 0.5) * spread);
@@ -439,26 +414,23 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
   };
   samples[G] = Array.from({ length: 700 }, () => {
     inGutter(seat, 0.18, 0.08);
-    const p = seat.position.clone(), u = P[G].uniforms;
+    const p = seat.position.clone(), u = parts[G].uniforms;
     return { p, n: new THREE.Vector3(0, 0.8, 0.6), s: p.clone().sub(u.uFrom.value).dot(u.uDir.value) };
   });
-  const clogged = [scatter(lump, gm, 210, (i, d) => {
+  const clogged = [scatter(lump, G, 210, (i, d) => {
     inGutter(d, 0.12, rnd() * 0.04);
     d.rotation.y = rnd() * 6;
     d.scale.setScalar(0.035 + rnd() * 0.05);
     return pick(mosses);
-  }, true), scatter(leaf, gm, 150, (i, d) => {
+  }, true), scatter(leaf, G, 150, (i, d) => {
     inGutter(d, 0.2, 0.05 + rnd() * 0.05);
     d.rotation.set(-1.2 + rnd() * 1.6, rnd() * 6, rnd());
     d.scale.setScalar(0.09 + rnd() * 0.08);
     return pick(["#8a5a2b", "#a8702f", "#6e4826", "#b98a3c", "#7c3f22"]);
   }, true)];
-  clogged.forEach((m) => { m.userData.part = G; });
+  clogged.forEach((m) => { m.gutter = true; });
   // Generous invisible target: a gutter is thin under a thumb
-  const target = new THREE.Mesh(new THREE.BoxGeometry(2.33 - wx, 0.34, 0.4).translate((2.33 + wx) / 2, gy + 0.02, gz + 0.02), new THREE.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
-  target.userData.part = G;
-  group.add(target);
-  tappable.push(target);
+  geometry.set("target", new THREE.BoxGeometry(2.33 - wx, 0.34, 0.4).translate((2.33 + wx) / 2, gy + 0.02, gz + 0.02));
   // Weeds and moss in the patio joints and the drive
   const joint = (r: Rect, step: number, d: THREE.Object3D) => {
     const x = r[0] + rnd() * (r[2] - r[0]), z = r[1] + rnd() * (r[3] - r[1]);
@@ -466,25 +438,36 @@ export async function buildHouse(parts: Record<ServiceId, Part>) {
     else d.position.set(x, 0.07, r[1] + Math.round((z - r[1]) / step) * step);
   };
   const weeds = (id: ServiceId, n: number, r: Rect[], step: number, big: number) => {
-    const m = mossy(id);
-    scatter(leaf, m, n, (i, d) => {
+    scatter(leaf, id, n, (i, d) => {
       if (i % 5 === 0) joint(rnd() < 0.8 ? r[0] : r[1], step, seat);
       d.position.copy(seat.position).add(v.set((rnd() - 0.5) * 0.07, 0, (rnd() - 0.5) * 0.07));
       d.rotation.set((rnd() - 0.5) * 1.5, rnd() * 6, (rnd() - 0.5) * 1.5);
       d.scale.set(0.05 * big, (0.09 + rnd() * 0.13) * big, 0.06 * big);
       return pick(["#5f8f35", "#7cae48", "#4f7a2c", "#93b85a"]);
     }, true);
-    scatter(lump, m, Math.round(n * 0.7), (i, d) => {
+    scatter(lump, id, Math.round(n * 0.7), (i, d) => {
       joint(rnd() < 0.8 ? r[0] : r[1], step, d);
       d.rotation.y = rnd() * 6;
       d.scale.setScalar((0.02 + rnd() * 0.035) * big);
       return pick(mosses);
-    }).castShadow = false;
+    });
   };
   weeds("patio-repointing", 420, patio, cell, 1);
   weeds("pressure-washing", 170, [[-4.2, 1.95, 0.3, 4.8], [-0.85, 1.06, 0.3, 1.95]], K, 0.75);
 
+  // Extra places for water to land when the main walls are rendered too
+  const wallSamples = scan(geometry.get("wall")!, "soft-washing", 900);
+  const grain = T.grainTexture(0.1, 3), tiled = (t: THREE.Texture, metres: number) => { t.repeat.set(1 / metres, 1 / metres); return t; };
+  const fine = (metres: number) => tiled(grain.clone(), metres), brick = T.brickTextures();
+  tiled(brick.map, 2.4); tiled(brick.bump, 2.4);
+  const textures = {
+    noise: T.noiseTexture(), brick, roof: T.roofTexture(), pane: T.paneTexture(), room: T.roomTexture(), rib: T.ribTexture(), stone: tiled(T.stoneTexture(photo), 1.3), lawn: tiled(T.lawnTexture(), 2.6), earth: T.earthTexture(),
+    road: tiled(T.grainTexture(0.35, 9), 0.9), render: fine(1.1), block: fine(0.7), sand: fine(0.5), trim: fine(0.8), wood: fine(0.5), paving: fine(0.9),
+  };
+  grain.dispose();
+
   /** Simple shapes that hide markers behind the house. */
   const solid = [new THREE.Box3(new THREE.Vector3(-4.1, 0, -3.9), new THREE.Vector3(1.9, 6, 0.5)), new THREE.Box3(new THREE.Vector3(-4.1, 0, 0.5), new THREE.Vector3(-1.2, 5.5, 1.8))];
-  return { group, tappable, samples, solid };
+  return { geometry, scatters, samples, wallSamples, solid, textures };
 }
+export type HouseModel = Awaited<ReturnType<typeof make>>;

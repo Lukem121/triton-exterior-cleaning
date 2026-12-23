@@ -17,7 +17,7 @@ export abstract class Stage {
   protected idle = false;
   private spin = 0;
   private frame = 0;
-  private last = 0;
+  protected last = 0;
   private visible = true;
   private started = false;
   private dead = false;
@@ -132,13 +132,28 @@ export abstract class Stage {
     this.invalidate();
   }
 
+  get isStarted() {
+    return this.started;
+  }
+
+  private held = 0;
+  /** Keep showing the last frame until `wait` is done, instead of stalling the page on it. */
+  protected async hold(wait: Promise<unknown>) {
+    this.held++;
+    await wait.catch(() => {});
+    this.held--;
+    this.last = 0;
+    this.invalidate();
+  }
+
   invalidate() {
-    if (this.frame || this.dead || !this.started || !this.visible || document.hidden) return;
+    if (this.frame || this.held || this.dead || !this.started || !this.visible || document.hidden) return;
     this.frame = requestAnimationFrame(this.tick);
   }
 
   private tick = (now: number) => {
     this.frame = 0;
+    if (this.held) return;
     if (this.idle && !this.dragging && this.last && now - this.last < 30) return this.invalidate();
     const dt = this.last ? Math.min(0.05, (now - this.last) / 1000) : 1 / 60;
     this.last = now;

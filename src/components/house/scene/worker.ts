@@ -98,6 +98,8 @@ export class Worker {
   /** Close enough, and settled enough, to put water on the wall. */
   get arrived() { return this.out && this.length - this.gone < 0.35; }
   get position() { return this.at; }
+  /** For a hat. */
+  get head() { return this.b.head; }
 
   /** Out from behind the van, pushing the washer to its pitch. */
   emerge() {
@@ -549,7 +551,6 @@ export class Worker {
     p[4].copy(p[2]).lerp(p[5], 0.72).add(this.t1.set(dz * sag * 0.8, 0, -dx * sag * 0.8));
     for (const i of [2, 3, 4]) p[i].y = groundAt(p[i].x, p[i].z) + r;
 
-    const pos = this.hose.geometry.attributes.position as THREE.BufferAttribute, nor = this.hose.geometry.attributes.normal as THREE.BufferAttribute;
     // Ease the corners out: rubber hose doesn't kink. It goes round the bucket, not through it
     const line = this.line, bucket = this.t1.set(0.02, 0, 0.46).applyMatrix4(this.washer.matrixWorld);
     for (let i = 0; i <= HOSE_N; i++) this.curve.getPoint(i / HOSE_N, line[i]);
@@ -560,6 +561,12 @@ export class Worker {
       line[i].y = Math.max(groundAt(line[i].x, line[i].z) + r, (line[i - 1].y + line[i].y * 2 + line[i + 1].y) / 4);
       line[i].z = (line[i - 1].z + line[i].z * 2 + line[i + 1].z) / 4;
     }
+    this.skinHose();
+  }
+
+  /** Wraps the rubber round the line it's lying along. */
+  private skinHose() {
+    const line = this.line, r = HOSE_W, pos = this.hose.geometry.attributes.position as THREE.BufferAttribute, nor = this.hose.geometry.attributes.normal as THREE.BufferAttribute;
     const tan = V(), sideV = V(1, 0, 0), up = V();
     for (let i = 0; i <= HOSE_N; i++) {
       const a = line[i];
@@ -573,6 +580,47 @@ export class Worker {
       }
     }
     pos.needsUpdate = nor.needsUpdate = true;
+  }
+
+  // ---------- Recording: a pose as plain numbers, so a performance can be run backwards ----------
+  private moving?: THREE.Object3D[];
+  private get movingParts() { return (this.moving ??= [this.root, ...Object.values(this.b), this.washer, this.lance, this.pole.group, this.pole.inner, this.pole.head]); }
+  /** How many numbers a pose takes. */
+  get poseSize() { return 2 + 6 + this.movingParts.length * 8 + (HOSE_N + 1) * 3; }
+
+  store(out: Float32Array, i: number) {
+    out[i++] = this.group.visible ? 1 : 0;
+    out[i++] = this.hose.visible ? 1 : 0;
+    this.tip.toArray(out, i); this.tipDirection.toArray(out, i + 3);
+    i += 6;
+    for (const o of this.movingParts) {
+      o.position.toArray(out, i);
+      o.quaternion.toArray(out, i + 3);
+      out[i + 7] = o.scale.z * (o.visible ? 1 : 0);
+      i += 8;
+    }
+    for (const p of this.line) { p.toArray(out, i); i += 3; }
+  }
+
+  /** Between two stored poses. */
+  restore(data: Float32Array, a: number, b: number, k: number) {
+    const near = k < 0.5 ? a : b, p = this.t1, q = this.q;
+    this.group.visible = data[near] > 0.5;
+    this.hose.visible = data[near + 1] > 0.5;
+    this.tip.fromArray(data, a + 2).lerp(p.fromArray(data, b + 2), k);
+    this.tipDirection.fromArray(data, a + 5).lerp(p.fromArray(data, b + 5), k).normalize();
+    a += 8; b += 8;
+    for (const o of this.movingParts) {
+      o.position.fromArray(data, a).lerp(p.fromArray(data, b), k);
+      o.quaternion.fromArray(data, a + 3).slerp(q.fromArray(data, b + 3), k);
+      const s = lerp(data[a + 7], data[b + 7], k);
+      if (o === this.pole.inner) o.scale.z = Math.max(0.05, s);
+      else if (o === this.lance || o === this.pole.group) { o.visible = s > 0.02; o.scale.setScalar(Math.max(0.02, s)); }
+      a += 8; b += 8;
+    }
+    // Rubber that jumps from the reel to the ground isn't worth blending
+    for (const l of this.line) { l.fromArray(data, a).lerp(p.fromArray(data, b), k); a += 3; b += 3; }
+    if (this.hose.visible) this.skinHose();
   }
 
   dispose() {

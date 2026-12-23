@@ -1,0 +1,49 @@
+/* Without film: words and still pictures, one after another. This is what everyone gets first. */
+.story { position: relative; background: #cfe2f4; background: linear-gradient(#dfeaf6, #ffe6d3 14%, #a9d6f3 30%, #74bfec 60%, #f3e6cd 74%, #a5698f 86%, #1f2f63 97%); }
+.edge { position: relative; z-index: 3; }
+.film { display: none; }
+.beats { display: grid; gap: 40px; padding-block: 40px 88px; }
+.beat img { display: block; width: 100%; height: auto; border-radius: 20px; box-shadow: var(--shadow-lift); margin-top: 24px; }
+.card { background: #fff; border-radius: 20px; padding: 20px; box-shadow: var(--shadow-lift); }
+.open { color: var(--color-navy); }
+.close { color: #fff; background: #14254f; border-radius: 20px; padding: 20px; }
+@media (min-width: 768px) {
+  .beat { display: grid; grid-template-columns: 1fr 1.15fr; gap: 40px; align-items: center; }
+  .beat img { margin-top: 0; }
+  .card, .close { padding: 32px; }
+}
+
+@media (prefers-reduced-motion: no-preference) and (scripting: enabled) {
+  .story:not([data-still]) { --bar: 76px; height: 475svh; background: linear-gradient(var(--top, #dfeaf6), var(--mid, #f1e6ea) 55%, var(--low, #ffe6d3)) fixed; }
+  .story:not([data-still]) .edge { position: absolute; inset-inline: 0; }
+  .story:not([data-still]) .first { top: -1px; }
+  .story:not([data-still]) .last { bottom: -1px; }
+  .story:not([data-still]) .pin { position: sticky; top: 0; height: 100svh; }
+  .story:not([data-still]) .film { display: block; position: absolute; inset: 0; }
+  .story:not([data-still]) .sky { bottom: calc(100svh - 100lvh); overflow: hidden; }
+  .story:not([data-still]) .beats { display: block; position: absolute; inset: 0; max-width: none; padding: 0; pointer-events: none; }
+  .story:not([data-still]) .beat { position: absolute; display: block; z-index: 2; opacity: 0; will-change: opacity, transform; }
+  .story:not([data-still]) .beat[data-on] { pointer-events: auto; }
+  .story:not([data-still]) .beat img { display: none; }
+  .story:not([data-still]) .open { opacity: 1; }
+  .story:not([data-still]) .close { background: none; padding: 0; }
+  /* Upright screens: words below the picture, or above it at either end of the day */
+  .story:not([data-still]) .beat { inset-inline: max(16px, calc(50% - 300px)); }
+  .story:not([data-still]) .card { bottom: calc(var(--bar) + 12px); padding: 18px 20px 8px; }
+  .story:not([data-still]) .open, .story:not([data-still]) .close { top: calc(72px + clamp(20px, 4.5svh, 48px)); }
+  @media (min-width: 768px) { .story:not([data-still]) { --bar: 12px; } }
+  /* Wide screens: words down the left */
+  @media (orientation: landscape) {
+    .story:not([data-still]) .beat { left: max(20px, 4vw, calc(50vw - 620px + 4vw)); right: auto; width: min(38vw, 430px); top: calc(50svh + 36px - var(--bar) / 2 + 6px); bottom: auto; translate: 0 -50%; }
+    .story:not([data-still]) .card, .story:not([data-still]) .close { padding: clamp(16px, 2.2vw, 30px); }
+    /* The van is parked behind these words */
+    .story:not([data-still]) .close { background: rgb(13 29 66 / .86); border-radius: 20px; }
+  }
+  /* A phone on its side */
+  @media (orientation: landscape) and (max-height: 480px) {
+    .story:not([data-still]) .close { width: min(52vw, 440px); padding: 14px 16px; }
+    .story:not([data-still]) .close h3 { font-size: 1.35rem; }
+    .story:not([data-still]) .beat p { margin-top: 6px; font-size: 14px; line-height: 1.4; }
+    .story:not([data-still]) .close p + div { margin-top: 12px; }
+  }
+}

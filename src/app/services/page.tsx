@@ -63,8 +63,7 @@ export default function ServicesPage() {
 
       <section className="wrap grid gap-16 pt-12 pb-16 md:grid-cols-2 md:gap-[6vw] md:pt-16 md:pb-24">
         <article id={soft.id}>
-          <FramedPhoto name={soft.photo} alt={soft.alt} focus="object-[50%_75%]"
-            sizes="(min-width: 1240px) 550px, (min-width: 768px) 44vw, 92vw" className="aspect-[4/3] md:aspect-[4/5]" />
+          <Compare id="cladding" sizes="(min-width: 1240px) 550px, (min-width: 768px) 44vw, 92vw" className="aspect-square md:aspect-[4/5]" />
           <ServiceCopy service={soft} className="mt-8" />
         </article>
         <article id={fascia.id} className="md:mt-32">

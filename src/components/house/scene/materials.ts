@@ -66,7 +66,10 @@ export function grimy<M extends THREE.MeshStandardMaterial>(material: M, o: Grim
         }`)
       .replace("#include <roughnessmap_fragment>", /* glsl */ `#include <roughnessmap_fragment>
         roughnessFactor = mix(roughnessFactor, .95, gGrime);
-        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, .16), uWet * gClean);`);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, .16), uWet * gClean);`)
+      // After dark: less light gets out through dirty glass, and some rooms are dimmer
+      .replace("#include <emissivemap_fragment>", /* glsl */ `#include <emissivemap_fragment>
+        totalEmissiveRadiance *= (1. - gGrime * .72) * pow(vColor.r, 5.);`);
   };
   material.customProgramCacheKey = () => `grime-${o.kind}`;
   return material;
@@ -90,5 +93,47 @@ export function debris(material: THREE.MeshStandardMaterial, part: Part, noise: 
         gl_Position = projectionMatrix * mvPosition;`);
   };
   material.customProgramCacheKey = () => "debris";
+  return material;
+}
+
+/** Shared by everything in one version of the walls or drive, so it can be wiped on and off. */
+export type Wipe = { uEdge: { value: number }; uKeep: { value: number }; uAxis: { value: THREE.Vector3 }; uLift: { value: THREE.Vector2 }; uGlow: { value: number } };
+/** `lift`: how far the passing edge pushes the surface up, and outwards. */
+export const createWipe = (axis: [number, number, number], lift: [number, number]): Wipe => ({ uEdge: { value: 1e3 }, uKeep: { value: 1 }, uAxis: { value: new THREE.Vector3(...axis) }, uLift: { value: new THREE.Vector2(...lift) }, uGlow: { value: 0 } });
+
+/** Shows a material on one side of a moving edge only, with a bright line and a ripple as it goes by. */
+export function wiped<M extends THREE.MeshStandardMaterial>(material: M, wipe: Wipe, key = "plain"): M {
+  const grime = material.onBeforeCompile, base = key === "plain" ? "plain" : material.customProgramCacheKey();
+  material.onBeforeCompile = (s, renderer) => {
+    grime.call(material, s, renderer);
+    Object.assign(s.uniforms, wipe);
+    s.vertexShader = s.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying float vWipe; uniform vec3 uAxis; uniform vec2 uLift; uniform float uEdge, uGlow;")
+      .replace("#include <begin_vertex>", /* glsl */ `#include <begin_vertex>
+        vWipe = dot(position, uAxis);
+        float bump = uGlow * exp(-pow((vWipe - uEdge) * 2.6, 2.));
+        transformed += vec3(0., uLift.x, 0.) * bump + normal * uLift.y * bump;`);
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vWipe; uniform float uEdge, uKeep, uGlow;")
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nif ((uEdge - vWipe) * uKeep < 0.) discard;")
+      .replace("#include <opaque_fragment>", "#include <opaque_fragment>\ngl_FragColor.rgb += vec3(.85, .95, 1.) * uGlow * exp(-abs(uEdge - vWipe) * 9.);");
+  };
+  material.customProgramCacheKey = () => `wipe-${base}`;
+  return material;
+}
+
+/** Gloss paint that is rolled on from the top. */
+export function painted(material: THREE.MeshStandardMaterial, paint: { uNew: { value: THREE.Color }; uOld: { value: THREE.Color }; uLine: { value: number } }) {
+  material.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, paint);
+    s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vDoor;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvDoor = position.xy;");
+    s.fragmentShader = s.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying vec2 vDoor; uniform vec3 uNew, uOld; uniform float uLine;")
+      .replace("#include <color_fragment>", /* glsl */ `#include <color_fragment>
+        float roll = vDoor.y - uLine + sin(vDoor.x * 22.) * .025;
+        diffuseColor.rgb *= mix(uOld, uNew, smoothstep(0., .01, roll));`)
+      .replace("#include <roughnessmap_fragment>", "#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, .05, smoothstep(0., .01, roll) * (1. - smoothstep(.1, .9, roll)) * step(-1., uLine));");
+  };
+  material.customProgramCacheKey = () => "painted";
   return material;
 }

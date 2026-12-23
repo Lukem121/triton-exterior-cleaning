@@ -228,3 +228,28 @@ export function loadImage(src: string) {
     i.src = src;
   });
 }
+
+/** A lit room behind curtains, seen after dark. Same layout as paneTexture. */
+export function roomTexture() {
+  const [c, g] = canvas(256, 256);
+  const l = g.createRadialGradient(128, 90, 10, 128, 120, 190);
+  l.addColorStop(0, "#fff3d6");
+  l.addColorStop(0.45, "#f7c986");
+  l.addColorStop(1, "#8a5526");
+  g.fillStyle = l;
+  g.fillRect(0, 0, 256, 256);
+  // Picture on the wall, lampshade, back of a sofa
+  g.fillStyle = "rgb(120 70 30 / .45)";
+  g.fillRect(150, 66, 34, 42);
+  g.fillStyle = "#fffaf0";
+  g.beginPath(); g.moveTo(84, 96); g.lineTo(106, 96); g.lineTo(114, 126); g.lineTo(76, 126); g.fill();
+  g.fillStyle = "rgb(110 60 25 / .7)";
+  g.fillRect(93, 126, 4, 46);
+  g.beginPath(); g.roundRect(62, 176, 132, 90, 16); g.fill();
+  for (const side of [0, 1]) for (let i = 0; i < 7; i++) {
+    const x = side ? 256 - (i + 1) * 9 : i * 9;
+    g.fillStyle = i % 2 ? "rgb(214 140 74 / .95)" : "rgb(168 98 46 / .95)";
+    g.fillRect(x, 0, 9, 256);
+  }
+  return texture(c);
+}

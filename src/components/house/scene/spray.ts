@@ -23,9 +23,9 @@ export class Spray {
     this.points = new THREE.Points(g, new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { map: { value: softDot() }, scale: { value: 1 } },
+      uniforms: { map: { value: softDot() }, scale: { value: 1 }, tone: { value: 1 } },
       vertexShader: "attribute vec2 look; uniform float scale; varying float a; void main(){ vec4 p = modelViewMatrix * vec4(position, 1.); a = look.y; gl_PointSize = look.x * scale / -p.z; gl_Position = projectionMatrix * p; }",
-      fragmentShader: "uniform sampler2D map; varying float a; void main(){ gl_FragColor = vec4(.95, .985, 1., texture2D(map, gl_PointCoord).a * a); }",
+      fragmentShader: "uniform sampler2D map; uniform float tone; varying float a; void main(){ gl_FragColor = vec4(vec3(.95, .985, 1.) * tone, texture2D(map, gl_PointCoord).a * a); }",
     }));
     this.points.frustumCulled = false;
     this.points.renderOrder = 10;

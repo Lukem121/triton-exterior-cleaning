@@ -1,14 +1,19 @@
 import * as THREE from "three";
 import type { ServiceId } from "@/lib/site";
-import { buildHouse } from "./house";
+import type { Look } from "../look";
+import { Daylight, SKIES, mixSky, sky } from "./daylight";
+import type { Festive } from "./festive";
+import type { Sample } from "./house";
+import { House } from "./looks";
 import { HOME, createParts, isTall, type View } from "./parts";
 import { Spray } from "./spray";
-import { Stage, ease, frame, light, type StageOptions } from "./stage";
+import { Stage, ease, frame, type StageOptions } from "./stage";
 import { softDot } from "./textures";
 import { buildVan, type Van } from "./van";
+import { holdAt, pickSpot, pour, washLine } from "./work";
 import { PITCH, Worker } from "./worker";
 
-type Options = StageOptions & { onSelect: (id: ServiceId) => void; markers: Map<ServiceId, HTMLElement>; selected: ServiceId | null; washed: ReadonlySet<ServiceId> };
+type Options = StageOptions & { onSelect: (id: ServiceId) => void; markers: Map<ServiceId, HTMLElement>; selected: ServiceId | null; washed: ReadonlySet<ServiceId>; look: Look; snow: boolean };
 type Pose = { at: THREE.Vector3; az: number; el: number; w: number; h: number };
 
 const VAN_X = -4.1, VAN_Z = 6.62, VAN_START = VAN_X - 5.5, DRIVE_IN = 1.5, WASH = 3.1, WET = 5;
@@ -20,7 +25,9 @@ export class HouseScene extends Stage {
   private readonly parts = createParts();
   private readonly spray = new Spray();
   private readonly ray = new THREE.Raycaster();
-  private built?: Awaited<ReturnType<typeof buildHouse>>;
+  private built?: House;
+  private daylight?: Daylight;
+  private festive?: Festive;
   private van?: Van;
   private intro = 0;
   private sway = 0;
@@ -43,6 +50,8 @@ export class HouseScene extends Stage {
   constructor(host: HTMLElement, private readonly o: Options) {
     super(host, o);
     this.selected = o.selected;
+    this.look = o.look;
+    this.snow = o.snow;
     this.yawLimit = 48;
     for (const id of o.washed) {
       this.washed.add(id);
@@ -53,11 +62,12 @@ export class HouseScene extends Stage {
   }
 
   private async build() {
-    const sun = light(this, 10.5, 2048, new THREE.Vector3(-0.2, 1.5, 1.2));
-    sun.shadow.normalBias = 0.06;
-    const [house, van, worker] = await Promise.all([buildHouse(this.parts), buildVan(), Worker.create()]);
+    const { look } = this;
+    const [house, van, worker] = await Promise.all([House.build(this.parts, look), buildVan(), Worker.create()]);
     if (this.isDisposed) return worker.dispose();
     this.built = house;
+    this.daylight = new Daylight(this, house, 10.5, 2048, new THREE.Vector3(-0.2, 1.5, 1.2));
+    this.daylight.set(SKIES[look.time]);
     this.van = van;
     this.worker = worker;
     // The van rolls on from the edge of the plot: nothing of it exists beyond that line
@@ -81,7 +91,52 @@ export class HouseScene extends Stage {
       this.intro = DRIVE_IN + 1;
       this.stand();
     }
+    if (this.snow) await this.dress().catch(() => {});
+    if (this.isDisposed) return;
     await this.start();
+    // Anything chosen while it was all being put together
+    if (this.look !== look) { const next = this.look; this.look = look; this.setLook(next, this.snow); }
+  }
+
+  // ---------- The visitor's own house ----------
+  private look: Look;
+  private snow: boolean;
+  private readonly dusk = { from: sky({ ...SKIES.day }), t: 1 };
+
+  setLook(look: Look, snow: boolean) {
+    const old = this.look, { reduced } = this.options;
+    this.look = look;
+    if (snow !== this.snow) {
+      this.snow = snow;
+      if (this.isStarted) this.dress().then(() => { this.festive?.show(this.snow, reduced); this.invalidate(); }).catch(() => {});
+    }
+    if (look === old || !this.isStarted) return;
+    this.built!.setLook(look, reduced, (o) => this.renderer.compileAsync(o, this.camera, this.scene)).then(() => {
+      if (this.isDisposed) return;
+      this.renderer.shadowMap.needsUpdate = true;
+      this.invalidate();
+    });
+    if (look.time !== old.time) {
+      const light = this.daylight!, go = () => {
+        if (this.isDisposed || this.look.time !== look.time) return;
+        mixSky(light.now, light.now, 0, this.dusk.from);
+        this.dusk.t = reduced ? 1 : 0;
+        if (reduced) light.set(SKIES[look.time]);
+        this.invalidate();
+      };
+      if (SKIES[look.time].lamps && !light.now.lamps) light.prepare().then(go);
+      else go();
+    }
+  }
+
+  /** Christmas things live in their own file, fetched only in season. */
+  private async dress() {
+    if (!this.snow || this.festive) return;
+    const { Festive } = await import("./festive");
+    if (this.isDisposed || this.festive) return;
+    this.festive = new Festive({ stage: this, house: this.built!, van: this.van!, worker: this.worker! });
+    this.festive.show(this.snow, this.isStarted === false || this.options.reduced);
+    if (this.isStarted) await this.hold(this.renderer.compileAsync(this.scene, this.camera));
   }
 
   setSelected(id: ServiceId | null) {
@@ -128,7 +183,7 @@ export class HouseScene extends Stage {
       this.invalidate();
       return;
     }
-    const hits = this.ray.intersectObjects(this.built.tappable, false);
+    const hits = this.ray.intersectObjects(this.built.tappable.filter((o) => o.visible && o.parent?.visible !== false), false);
     // Forgiving: tapping a planter on the patio still means the patio
     const hit = hits.find((h) => h.object.userData.part && h.distance < hits[0].distance + 2);
     if (hit) this.o.onSelect(hit.object.userData.part);
@@ -184,67 +239,17 @@ export class HouseScene extends Stage {
     return state === "moving" || !w.out;
   }
 
-  private readonly target = new THREE.Vector3();
-  private readonly velocity = new THREE.Vector3();
-
   private readonly spot = new THREE.Vector3();
-  private sweep: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
+  private sweep: Sample | null = null;
 
-  /** Where on the wash line he's working just now: side to side across it as it advances. */
-  private aim(id: ServiceId, line: number, t: number) {
-    const { across, stand, lift } = this.parts[id], me = this.worker!.position, r = this.target;
-    const swing = across ? (across[1] + across[2]) / 2 + (Math.sin(t * Math.PI * 9 - Math.PI / 2) * (across[2] - across[1])) / 2 : 0;
-    let best = this.sweep, score = Infinity;
-    for (const s of this.built!.samples[id]) {
-      const off = Math.abs(s.s - THREE.MathUtils.clamp(line, 0.02, 0.98));
-      if (off > 0.2) continue;
-      // Only what he can see from where he's standing, and reach
-      r.set(me.x, 1.6, me.z).sub(s.p);
-      if (!stand.over && r.dot(s.n) < 0.15) continue;
-      const cost = off * 14 + (across ? Math.abs(s.p.getComponent(across[0]) - swing) : 0) + Math.max(0, r.length() - 5.2) * 3;
-      if (cost < score) { score = cost; best = s; }
-    }
-    if (!best) return;
-    this.sweep = best;
-    this.spot.copy(best.p).addScaledVector(best.n, lift[0]);
-    this.spot.y += lift[1];
-    this.worker!.aim(this.spot, best.n);
-  }
-
-  /** Water from the nozzle to the wash line, splashing back off the surface. */
+  /** The tool follows the wash line; the water follows the tool. */
   private water(id: ServiceId, t: number) {
-    const line = t * 1.3 - 0.15, r = this.spray.rnd, w = this.worker!, mine = this.job === id;
-    if (mine) this.aim(id, line, t);
-    const near = this.built!.samples[id].filter((s) => Math.abs(s.s - line) < 0.05);
-    const on = mine && w.arrived && this.sweep, hot = this.sweep;
-    // Runs along the whole line
-    for (let i = 0; near.length && i < (on ? 3 : 5); i++) {
-      const s = near[Math.floor(r() * near.length)];
-      this.velocity.copy(s.n).multiplyScalar(0.7 + r());
-      this.velocity.y += 0.6;
-      this.spray.emit(s.p, this.velocity, 1.4, false, 0.35);
-      if (i === 0) this.spray.emit(s.p, this.velocity.multiplyScalar(0.4), 0.5, true, 0.8);
+    const line = washLine(t), w = this.worker!, part = this.parts[id], mine = this.job === id;
+    if (mine) {
+      this.sweep = pickSpot(part, this.built!.samples[id], w.position, line, t, this.sweep);
+      if (this.sweep) w.aim(holdAt(part, this.sweep, this.spot), this.sweep.n);
     }
-    if (!on || !hot || line < -0.04) return;
-    const jet = this.parts[id].stand.tool === "lance";
-    // The jet lands where the lance really points
-    this.target.copy(hot.p);
-    if (jet) {
-      const d = w.tip.distanceTo(hot.p), fly = d / 21;
-      this.target.copy(w.tip).addScaledVector(w.tipDirection, d);
-      for (let i = 0; i < 14; i++) {
-        this.velocity.copy(w.tipDirection).multiplyScalar(21);
-        this.velocity.y += 2.5 * fly;
-        this.m.copy(w.tip).addScaledVector(w.tipDirection, r() * 0.25);
-        this.spray.emit(this.m, this.velocity, 1.5, false, fly);
-      }
-    } else this.target.copy(w.tip);
-    for (let i = 0; i < 9; i++) {
-      this.velocity.copy(hot.n).multiplyScalar(0.7 + r() * 1.3);
-      this.velocity.y += 0.6;
-      this.spray.emit(this.target, this.velocity, jet ? 2.4 : 1.9, false, 0.42);
-      if (i % 4 === 0) this.spray.emit(this.target, this.velocity.multiplyScalar(0.4), 0.8, true, 0.8);
-    }
+    pour(this.spray, this.built!, id, line, part.stand.tool === "lance", mine && w.arrived && this.sweep ? { ...this.sweep, tip: w.tip, dir: w.tipDirection } : null);
   }
 
   // ---------- Frame ----------
@@ -273,6 +278,14 @@ export class HouseScene extends Stage {
       this.van.group.position.x = VAN_X;
       this.van.roll(0);
       shadows.needsUpdate = true;
+    }
+
+    if (this.built.step(dt)) shadows.needsUpdate = busy = true;
+    if (this.dusk.t < 1) {
+      this.dusk.t = Math.min(1, this.dusk.t + dt / 1.3);
+      const t = this.dusk.t, light = this.daylight!;
+      light.set(mixSky(this.dusk.from, SKIES[this.look.time], t * t * (3 - 2 * t), light.now));
+      busy = true;
     }
 
     for (const [id, t0] of this.washing) {
@@ -330,7 +343,11 @@ export class HouseScene extends Stage {
     const back = 1 + (this.selected ? 0 : (Math.abs(this.yaw) / this.yawLimit) * 0.1);
     frame(this.camera, this.pose.at, az, this.pose.el, this.pose.w * back, this.pose.h * back);
     this.camera.updateMatrixWorld();
-    this.spray.points.material.uniforms.scale.value = (this.height * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    const scale = (this.height * this.renderer.getPixelRatio()) / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)));
+    this.spray.points.material.uniforms.scale.value = scale;
+    this.spray.points.material.uniforms.tone.value = 1 - 0.3 * this.daylight!.now.rooms;
+    this.daylight!.scale(scale);
+    if (this.festive?.step(dt, scale, this.daylight!.now, reduced)) busy = true;
     this.placeMarkers();
     // He never stands quite still, so there is always a slow frame to draw
     this.idle = !reduced && !busy;
