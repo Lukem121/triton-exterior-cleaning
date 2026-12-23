@@ -125,7 +125,7 @@ export function WashGame() {
         await wash.load(latest.current.id);
         if (!live) return;
         setReady(true); setFinished(false);
-        const size = new ResizeObserver(() => wash?.resize());
+        const size = new ResizeObserver(() => { if (stage.current) wash?.resize(); });
         size.observe(stage.current); watchers.push(size);
         const io = new IntersectionObserver(([e]) => {
           onScreen = e.isIntersecting; show();

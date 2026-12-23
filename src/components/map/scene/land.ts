@@ -55,7 +55,9 @@ export const inCounty = (x: number, z: number) => {
 };
 
 /** The county's top surface, cut cleanly along the border, and the cut earth below it. */
-export function landGeometry(depth: number) {
+/** Built a few milliseconds at a time, so the page keeps scrolling smoothly meanwhile. */
+export async function landGeometry(depth: number) {
+  let since = performance.now();
   // Border points, plus one wherever the border crosses a grid line, so top and sides share every corner
   const rim: P2[] = [];
   edge.forEach((a, k) => {
@@ -86,6 +88,10 @@ export function landGeometry(depth: number) {
     cut.add(Math.floor(((p[1] + q[1]) / 2 - grid.z) / CELL) * NX + Math.floor(((p[0] + q[0]) / 2 - grid.x) / CELL));
   });
   for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) {
+    if (performance.now() - since > 8) {
+      await new Promise((f) => setTimeout(f));
+      since = performance.now();
+    }
     const x0 = grid.x + i * CELL, z0 = grid.z + j * CELL;
     if (!cut.has(j * NX + i)) {
       if (!inCounty(x0 + CELL / 2, z0 + CELL / 2)) continue;

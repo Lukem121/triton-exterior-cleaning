@@ -63,7 +63,7 @@ export function MapCanvas({ target, onTown }: MapCanvasProps) {
           onAway: setAway,
         });
       }).catch(fail);
-    }, { rootMargin: "500px" });
+    }, { rootMargin: "900px" });
     io.observe(host.current!);
     return () => {
       off = true;

@@ -90,8 +90,15 @@ export class MapScene {
 
   // ---------- Set-up ----------
   private async build(small: boolean) {
+    // Each heavy step gets its own turn, so scrolling stays smooth on slower phones
+    const breathe = () => new Promise((f) => setTimeout(f));
+    await breathe();
+    if (this.dead) return;
     this.light(small ? 1024 : 2048);
-    const { top, sides } = landGeometry(DEPTH);
+    await breathe();
+    if (this.dead) return;
+    const { top, sides } = await landGeometry(DEPTH);
+    if (this.dead) return;
     const add = (g: THREE.BufferGeometry, m: THREE.Material, cast = false) => {
       const mesh = new THREE.Mesh(g, m);
       mesh.receiveShadow = true;
@@ -103,15 +110,24 @@ export class MapScene {
     add(sides, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 }), true);
     add(baseGeometry(-DEPTH + 0.03, 0.13), new THREE.MeshStandardMaterial({ color: "#ffffff", roughness: 0.5 }), true);
     const line = { polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 };
+    await breathe();
+    if (this.dead) return;
     add(riverGeometry(), new THREE.MeshPhysicalMaterial({ color: "#1c86cf", roughness: 0.12, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.3, ...line }));
+    await breathe();
+    if (this.dead) return;
     add(roadGeometry(false), this.washed(new THREE.MeshStandardMaterial({ color: "#f3ead6", roughness: 0.85, ...line })));
+    await breathe();
+    if (this.dead) return;
     add(roadGeometry(true), this.washed(new THREE.MeshStandardMaterial({ color: "#fffaf0", roughness: 0.8, ...line })));
-    // Let the page breathe between the heavier steps
-    await new Promise((f) => setTimeout(f));
+    await breathe();
     if (this.dead) return;
     this.scene.add(...trees(small ? 480 : 760), mast());
+    await breathe();
+    if (this.dead) return;
     this.houses = townMeshes(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.8 }));
     this.scene.add(...this.houses);
+    await breathe();
+    if (this.dead) return;
     this.van = await buildVan();
     if (this.dead) return;
     this.scene.add(this.van.group);
