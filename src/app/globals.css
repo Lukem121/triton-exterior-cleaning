@@ -1,26 +1,48 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-sans: var(--font-work-sans), system-ui, sans-serif;
+  --font-display: var(--font-poppins), system-ui, sans-serif;
+}
+@theme {
+  /* From the logo and the van livery */
+  --color-navy: #103860;
+  --color-deep: #0a2747;
+  --color-triton: #3890c0;
+  --color-blue: #0e6cab;      /* buttons, links, hero field: white text passes AA */
+  --color-foam: #e9f5fc;
+  --color-ink: #14263a;
+  --color-muted: #4b5f74;
+  --radius-card: 20px;
+  --shadow-lift: 0 2px 4px rgb(10 39 71 / .06), 0 18px 40px -12px rgb(10 39 71 / .28);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+@layer base {
+  html { scroll-behavior: smooth; scroll-padding-top: 96px; }
+  body { background: #fff; color: var(--color-ink); font-family: var(--font-sans); font-size: 17px; line-height: 1.6; overflow-x: clip; }
+  h1, h2, h3 { font-family: var(--font-display); line-height: 1.08; text-wrap: balance; }
+  h1, h2 { font-family: var(--font-poppins-italic), var(--font-poppins), system-ui, sans-serif; font-weight: 800; font-style: italic; letter-spacing: -.02em; }
+  h3 { font-weight: 700; line-height: 1.2; }
+  h1 { font-size: clamp(2.25rem, 1.5rem + 3.4vw, 3.9rem); }
+  h2 { font-size: clamp(1.8rem, 1.35rem + 2vw, 2.9rem); }
+  h3 { font-size: 1.3rem; }
+  p { text-wrap: pretty; }
+  :focus-visible { outline: 3px solid var(--color-triton); outline-offset: 3px; border-radius: 6px; }
+  button, summary { cursor: pointer; }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@utility wrap { width: 100%; max-width: 1240px; margin-inline: auto; padding-inline: max(20px, 4vw); }
+@utility band { padding-block: clamp(64px, 9vw, 120px); }
+
+@layer components {
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: .6em; min-height: 52px; padding: .75em 1.5em; border-radius: 999px; font-family: var(--font-display); font-weight: 600; font-size: 1rem; line-height: 1.2; background: var(--color-blue); color: #fff; box-shadow: inset 0 -3px 0 rgb(0 0 0 / .18), 0 10px 22px -10px rgb(10 39 71 / .6); transition: transform .15s, background-color .15s, box-shadow .15s; }
+  .btn:hover { background: var(--color-navy); }
+  .btn:active { transform: translateY(2px); box-shadow: inset 0 -1px 0 rgb(0 0 0 / .18), 0 4px 10px -6px rgb(10 39 71 / .6); }
+  .btn-light { background: #fff; color: var(--color-navy); box-shadow: inset 0 -3px 0 rgb(16 56 96 / .14), 0 10px 22px -10px rgb(10 39 71 / .6); }
+  .btn-light:hover { background: var(--color-foam); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::before, ::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
