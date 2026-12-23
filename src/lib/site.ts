@@ -114,5 +114,5 @@ export const copy = {
 /** Link to the contact page with services already ticked. */
 export const quoteHref = (ids: Iterable<ServiceId>) => {
   const list = [...ids].join(",");
-  return list ? `/contact/?services=${list}` : "/contact/";
+  return list ? `/contact/?services=${list}#quote` : "/contact/";
 };
