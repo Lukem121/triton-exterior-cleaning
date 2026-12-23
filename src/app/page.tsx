@@ -5,7 +5,10 @@ import { HouseExperience } from "@/components/house/house-experience";
 import { Icon } from "@/components/icons";
 import { Photo } from "@/components/photo";
 import { Wave } from "@/components/wave";
-import { copy, site } from "@/lib/site";
+import { BeforeAfter } from "@/components/work/before-after";
+import { Clip } from "@/components/work/clip";
+import { Reviews } from "@/components/work/reviews";
+import { clips, copy, site, videosHref } from "@/lib/site";
 
 const { home } = copy;
 // The first sentence opens the page; the rest follows the house.
@@ -30,9 +33,18 @@ export default function Home() {
         </Tilt>
       </section>
 
+      <section className="flow-root bg-navy text-white">
+        <Wave flip className="-mt-px fill-white" />
+        <div className="wrap pt-10 pb-20"><BeforeAfter /></div>
+        <Wave className="-mb-0.5 fill-foam" />
+      </section>
+
       <section className="bg-foam">
-        <Wave flip className="fill-white" />
-        <div className="wrap grid items-center gap-14 pt-6 pb-[clamp(72px,10vw,140px)] lg:grid-cols-[1.1fr_1fr] lg:gap-20">
+        <div className="wrap pt-14 pb-24"><Reviews /></div>
+      </section>
+
+      <section>
+        <div className="wrap grid items-center gap-14 pt-[clamp(64px,9vw,120px)] pb-10 lg:grid-cols-[1.1fr_1fr] lg:gap-20">
           <Tilt className="pr-[14%] pb-[16%]">
             <Photo name="block-paving-path" alt="A clean red block-paved path beside a lawn" sizes="(min-width: 1024px) 520px, 80vw" className="aspect-[4/5] h-auto w-full rounded-[20px] object-cover shadow-lift" />
             <div className="absolute right-[-16%] bottom-[-16%] w-[46%] [transform:translateZ(60px)]">
@@ -76,8 +88,20 @@ export default function Home() {
         <Link href="/services/" className="btn mt-14">View All Services <Icon name="Arrow" /></Link>
       </section>
 
+      <section className="flow-root bg-foam">
+        <Wave flip className="-mt-px fill-white" />
+        <div className="pt-6 pb-20">
+          <div className="wrap flex flex-wrap items-end justify-between gap-x-10 gap-y-3">
+            <h2 className="text-navy">Watch us work</h2>
+            <a href={videosHref} className={moreLink}>More videos on Facebook <Icon name="Arrow" /></a>
+          </div>
+          <ul className="mx-auto mt-8 flex max-w-[1240px] snap-x snap-mandatory scroll-px-[max(20px,4vw)] gap-4 overflow-x-auto px-[max(20px,4vw)] pb-10 [scrollbar-width:none] lg:gap-5">
+            {clips.map((c) => <li key={c.id} className="w-[68vw] max-w-[270px] flex-none snap-start lg:w-auto lg:flex-1"><Clip clip={c} /></li>)}
+          </ul>
+        </div>
+      </section>
+
       <section className="overflow-x-clip bg-foam">
-        <Wave flip className="fill-white" />
         <div className="wrap grid items-center gap-6 pb-14 lg:grid-cols-[1fr_1.7fr]">
           <div className="pt-4">
             <h2 className="text-navy">{site.location}</h2>

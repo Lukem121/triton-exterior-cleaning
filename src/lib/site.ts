@@ -116,3 +116,39 @@ export const quoteHref = (ids: Iterable<ServiceId>) => {
   const list = [...ids].join(",");
   return list ? `/contact/?services=${list}#quote` : "/contact/";
 };
+
+const facebook = "https://www.facebook.com/profile.php?id=61575098504636";
+
+/** Copied word for word from the Facebook page on 23 December 2026. Update the count when new reviews arrive. */
+export const reviews = {
+  score: "100% recommend",
+  count: "7 reviews on Facebook",
+  href: `${facebook}&sk=reviews`,
+  items: [
+    { name: "Lynsey N.", date: "September 2026", text: "Matt arrived yesterday and spent double the time he had quoted me for deep cleaning my exterior windows removing years of stains and reviving the PVC back to white. His attention to detail is second to none and I would not hesitate in recommending him to anyone thinking of having their windows professionally cleaned. Amazing job *****" },
+    { name: "Amy C.", date: "August 2025", text: "Matt did a fantastic job cleaning the gutters on both my house and garage. He was brilliant from start to finish – efficient, professional, great attention to detail and clearly takes pride in his work. Would definitely reccomend." },
+    { name: "Catherine P.", date: "August 2025", text: "matt was fantastic and worked really hard making my 30year old patio look new would highly recommend him." },
+    { name: "David F.", date: "June 2025", text: "Excellent service from Matt. A fabulous job which has transformed our garden!" },
+    { name: "Emma C.", date: "August 2026", text: "Very professional. Brilliant job. Would highly recommend." },
+    { name: "Chris C.", date: "May 2025", text: "Brilliant work! Puts in the time and effort outstandingly and would reccomend to anyone" },
+  ],
+} as const;
+
+/** Real before and after photos of the same job, from Triton's own Facebook posts. Never use generated images here. */
+export const comparisons = [
+  { id: "patio", title: "Patio", alt: "a sandstone patio beside a brick house" },
+  { id: "gutter", title: "Inside the gutter", alt: "the inside of a gutter" },
+  { id: "pvc", title: "Outside the gutter", alt: "white guttering and fascia along a garage" },
+  { id: "cladding", title: "Cladding", alt: "white cladding below a roof" },
+] as const;
+export type ComparisonId = (typeof comparisons)[number]["id"];
+
+/** Silent clips cut from Triton's Facebook reels (public/video). */
+export const clips = [
+  { id: "path", title: "Path clean, Shrewsbury", href: "https://www.facebook.com/reel/898218732936639" },
+  { id: "patio", title: "Patio clean, Shrewsbury", href: "https://www.facebook.com/reel/2118207032075365" },
+  { id: "windows", title: "Window clean", href: "https://www.facebook.com/reel/2312273532853994" },
+  { id: "decking", title: "Decking clean", href: "https://www.facebook.com/reel/1477845150039752" },
+  { id: "fascia", title: "Fascia and soffit clean, Radbrook", href: "https://www.facebook.com/reel/1479539763675371" },
+] as const;
+export const videosHref = `${facebook}&sk=reels_tab`;

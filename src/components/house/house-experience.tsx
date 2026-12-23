@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "@/components/icons";
-import { copy, quoteHref, services, site, type ServiceId } from "@/lib/site";
+import { copy, quoteHref, reviews, services, site, type ServiceId } from "@/lib/site";
 import { HouseCanvas } from "./house-canvas";
 
 const WASH_DELAY = 600;
@@ -119,6 +119,7 @@ export function HouseExperience({ title, line }: { title: string; line: string }
                 <>
                   <h2 className="mt-auto text-[1.4rem] text-navy">Request a Free Quote</h2>
                   <p className="mt-2 text-[16px]">{copy.contact.response}</p>
+                  <a href={reviews.href} className="mt-1 self-start py-1 text-[16px] font-semibold text-blue underline underline-offset-4 hover:text-navy">{reviews.score}: {reviews.count}</a>
                   <div className="mb-auto flex flex-col gap-3 pt-5 sm:flex-row">
                     {quote}
                     <a href={site.phoneHref} className="btn btn-light !min-h-[46px] !px-5 !py-2 whitespace-nowrap !shadow-[inset_0_0_0_2px_var(--color-navy)]"><Icon name="Phone" /> {site.phone}</a>

@@ -1,4 +1,36 @@
 {
+  "ba-cladding-after": {
+    "width": 1459,
+    "height": 1413
+  },
+  "ba-cladding-before": {
+    "width": 1459,
+    "height": 1413
+  },
+  "ba-gutter-after": {
+    "width": 810,
+    "height": 1080
+  },
+  "ba-gutter-before": {
+    "width": 810,
+    "height": 1080
+  },
+  "ba-patio-after": {
+    "width": 1026,
+    "height": 928
+  },
+  "ba-patio-before": {
+    "width": 1026,
+    "height": 928
+  },
+  "ba-pvc-after": {
+    "width": 1065,
+    "height": 1106
+  },
+  "ba-pvc-before": {
+    "width": 1065,
+    "height": 1106
+  },
   "block-paving-path": {
     "width": 1080,
     "height": 1448

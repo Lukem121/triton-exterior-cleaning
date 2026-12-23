@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Cta } from "@/components/cta";
 import { FramedPhoto } from "@/components/pages/framed-photo";
 import { ServiceCopy } from "@/components/pages/service-copy";
+import { Compare } from "@/components/work/compare";
 import { Wave } from "@/components/wave";
 import { copy, services, type Service, type ServiceId } from "@/lib/site";
 
@@ -54,8 +55,7 @@ export default function ServicesPage() {
         <section id={gutter.id} className="bg-foam">
           <div className="wrap grid items-center gap-9 pt-8 pb-12 md:grid-cols-[1fr_1.35fr] md:gap-[6vw]">
             <ServiceCopy service={gutter} className="order-2 md:order-1" />
-            <FramedPhoto name={gutter.photo} alt={gutter.alt} lean="right" focus="object-[50%_42%]"
-              sizes="(min-width: 1240px) 650px, (min-width: 768px) 54vw, 92vw" className="order-1 aspect-[5/4] md:order-2" />
+            <Compare id="gutter" sizes="(min-width: 1240px) 650px, (min-width: 768px) 54vw, 92vw" className="order-1 aspect-square md:order-2" />
           </div>
         </section>
         <Wave flip className="-mt-px fill-foam" />
@@ -68,8 +68,7 @@ export default function ServicesPage() {
           <ServiceCopy service={soft} className="mt-8" />
         </article>
         <article id={fascia.id} className="md:mt-32">
-          <FramedPhoto name={fascia.photo} alt={fascia.alt} focus="object-[50%_45%]"
-            sizes="(min-width: 1240px) 550px, (min-width: 768px) 44vw, 92vw" className="aspect-[4/3] md:aspect-[4/5]" />
+          <Compare id="pvc" sizes="(min-width: 1240px) 550px, (min-width: 768px) 44vw, 92vw" className="aspect-square md:aspect-[4/5]" />
           <ServiceCopy service={fascia} className="mt-8" />
         </article>
       </section>
